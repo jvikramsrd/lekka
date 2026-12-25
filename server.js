@@ -3,7 +3,7 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LANGS, readAnswer, readLines, readQuestion } from './lib/ledger.js';
+import { LANGS, readAnswer, readLines, listenFor, readQuestion } from './lib/ledger.js';
 import { SarvamError, createSarvam } from './lib/sarvam.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
@@ -45,10 +45,10 @@ export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, e
   const api = {
     // Two hearings of the same sound: digits from one, spoken words from the other.
     async hear(b) {
-      const { code } = langOf(b); const wav = wavOf(b);
+      const { code } = langOf(b); const wav = wavOf(b); const keyterms = listenFor(rosterOf(b), b.lang);
       const [a, second] = await Promise.all([
-        sarvam.hear(wav, { language: code, timings: true }),
-        sarvam.hear(wav, { language: code, mode: 'verbatim' }).catch(() => ({ text: '' })),
+        sarvam.hear(wav, { language: code, timings: true, keyterms }),
+        sarvam.hear(wav, { language: code, mode: 'verbatim', keyterms }).catch(() => ({ text: '' })),
       ]);
       return { a: a.text, b: second.text, words: a.words };
     },
@@ -69,7 +69,7 @@ export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, e
     // She asks about the book by voice.
     async ask(b) {
       const lang = langOf(b); const roster = rosterOf(b);
-      const heard = (await sarvam.hear(wavOf(b), { language: lang.code })).text;
+      const heard = (await sarvam.hear(wavOf(b), { language: lang.code, keyterms: roster.map((m) => m.native) })).text;
       return heard ? { heard, ...await readQuestion(sarvam, { heard, roster, lang }) } : { heard: '', member: null, facts: [] };
     },
     async speak(b) {

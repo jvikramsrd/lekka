@@ -1,5 +1,5 @@
 // The same path the page takes, for scripts: cut, hear twice, write entries.
-import { readLines, LANGS } from '../lib/ledger.js';
+import { listenFor, readLines, LANGS } from '../lib/ledger.js';
 import { createBook } from '../public/js/book.js';
 
 export async function pool(items, workers, fn) {
@@ -8,10 +8,11 @@ export async function pool(items, workers, fn) {
   return out;
 }
 
-export async function hearTwice(sarvam, wav, lang) {
+export async function hearTwice(sarvam, wav, lang, roster) {
+  const keyterms = listenFor(roster, lang);
   const [a, b] = await Promise.all([
-    sarvam.hear(wav, { language: LANGS[lang].code, timings: true }),
-    sarvam.hear(wav, { language: LANGS[lang].code, mode: 'verbatim' }).catch(() => ({ text: '' })),
+    sarvam.hear(wav, { language: LANGS[lang].code, timings: true, keyterms }),
+    sarvam.hear(wav, { language: LANGS[lang].code, mode: 'verbatim', keyterms }).catch(() => ({ text: '' })),
   ]);
   return { a: a.text, b: b.text, words: a.words };
 }

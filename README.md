@@ -18,8 +18,8 @@ Speech recognition alone does not fix this. In a noisy room it hears "noota irav
 
 1. Put a phone in the middle and hold the meeting as usual. Nobody dictates.
 2. Lekka fills in the group's own collection sheet: savings, instalments, interest, fines and loans.
-3. Someone counts the cash and types the total.
-4. If it doesn't match, Lekka shades the amounts in doubt, plays the moment it was said, and asks: *"Padma, was your interest ₹20 or ₹120?"* She can tap or answer by voice.
+3. If a name or a payment was lost in the noise, Lekka asks whose it was, or asks the member to say her line again close to the phone.
+4. Someone counts the cash and types the total. If it doesn't match, Lekka shades the amounts in doubt, plays the moment it was said, and asks: *"Padma, was your interest ₹20 or ₹120?"* She can tap or answer by voice.
 5. Corrections are struck through in red, as in a paper book. Each member can hear her own line read aloud, so she need not be able to read it.
 
 **No amount changes unless a person agrees.** If no misheard amount explains the gap, or six answers have not settled it, Lekka says so and asks for a recount. It never forces the book to balance.
@@ -36,7 +36,7 @@ The cash cannot show a wrong *name*, since the total stays the same. So names an
 
 | Model | Job |
 |---|---|
-| Saaras v4 | Hears every piece twice: `transcribe` writes digits, `verbatim` writes the spoken words. When they differ, both amounts are kept as possibilities. Word times let you replay the exact moment |
+| Saaras v4 | Hears every piece twice, listening out for the members' names and payment words: `transcribe` writes digits, `verbatim` writes the spoken words. When they differ, both amounts are kept as possibilities. Word times let you replay the exact moment |
 | Sarvam Prism | Whose money it was and what kind, with a chance for each. Also matches a spoken answer to the amounts offered |
 | Sarvam 105B | Understands a member's own question, such as "how much does Padma still owe?". The figures are then read from the book |
 | Bulbul v3 | Asks the question aloud and reads each member's line to her |
@@ -47,20 +47,25 @@ No language model writes a number or adds one up. Code finds the amounts in the 
 
 Measured on 25 December 2026 on the live API: made-up Telugu meetings of ten members with known amounts, spoken by computer voices, with five other voices talking over them. "Right" means every amount, name and kind in the whole book is right.
 
-| | As first written | After name checks | After the cash count | Questions per meeting |
+| Meetings 31 to 40 | As first written | After name checks | After members repeat a line | After the cash count |
 |---|---|---|---|---|
-| Crowd 6 dB quieter than the speaker | 3 of 10 | 5 of 10 | **10 of 10** | 3.2 name checks, 0.6 cash |
-| Crowd 2 dB quieter (loud) | 0 of 10 | 1 of 10 | **4 of 10** | 3.2 name checks, 3.0 cash |
+| Crowd 6 dB quieter than the speaker | 4 of 10 | 7 of 10 | 9 of 10 | **10 of 10** |
+| Crowd 2 dB quieter (loud) | 0 of 10 | 0 of 10 | 5 of 10 | **10 of 10** |
 
-These ten meetings (numbers 21 to 30, 232 payments) were made after the design was finished and never used to change it.
+That took 2.7 questions a meeting at 6 dB (2.2 name checks, 0.3 repeated lines, 0.2 about cash) and 5.7 at 2 dB (2.7, 1.7 and 1.3). These ten meetings (220 payments) were not looked at until the design was finished.
 
-**In a loud room it is not good enough yet.** Of the six it missed at 2 dB, four ended in a recount, which is the safe way to fail. The other two balanced with a payment under the wrong member's name, which the cash cannot see. After this test we made the last screen name any member whose expected payment was never heard. That would point at one of those two. We have not measured it.
+**What changed for loud rooms.** The first version got 4 of 10 right at 2 dB on meetings 21 to 30. We studied those failures, made the changes below, and then ran both versions on meetings 31 to 40. The first version got 6 of 10 right, once with a book that balanced but was wrong. The new one got 10 of 10, with fewer questions (5.7 against 6.8).
+
+- Saaras is told the members' names and the words for payments (`keyterms`). On meetings 21 to 30 it then missed 11 names instead of 17 (of 120), and 11 amounts instead of 16 (of 242).
+- A payment with no name heard is marked unknown. Before, it slid onto the line of whoever was named last.
+- A member whose expected payment was never heard is asked to say her line again, close to the phone.
 
 Please read these with care:
 
 - The voices are synthetic and the meetings follow a few sentence patterns. Real groups interrupt, joke and argue. **It has not been tried with a real group yet.**
-- The simulated member always answers truthfully and corrects everything about the line she is asked about.
-- Meetings used during development scored better in loud noise (7 of 8 at 2 dB) than these did, so trust the table and not a demo.
+- The simulated member always answers truthfully, and when she repeats her line it is taken as heard perfectly.
+- In these meetings everyone comes, saves, and pays interest with her instalment. In a real group some do not, so Lekka will ask some questions it did not need to.
+- Ten meetings is a small test. Ten out of ten does not mean it is always right.
 
 Two things we measured and dropped. **Telling members apart by voice:** with seven similar voices the speaker labels were unusable. **105B for names:** it named the right member in 48 to 69 of 115 cases against Prism's 97, and leaving its vote out made slightly more books right.
 
@@ -89,6 +94,7 @@ Without a key the sample meeting still works. To deploy, use the `Dockerfile` or
 - Two mistakes that cancel out leave the total right, and the cash cannot see them. Nor can it see a wrong name that both name checks agree on. That is why each member should hear her line.
 - Members' names must be typed in Telugu or Hindi script once, when the group is set up.
 - Hindi works in small checks but has not been measured on whole meetings.
+- The sample meeting's transcript was made before Saaras was given the names, so it shows the mistakes of that version.
 - The Telugu and Hindi that Lekka speaks (`public/js/phrases.js`) still needs a native speaker's review.
 - [Koottam](https://devpost.com/software/koottam) also keeps a savings group's book by voice, with each entry dictated and confirmed. It is the safer choice when a secretary is happy to dictate.
 

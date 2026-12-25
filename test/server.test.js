@@ -26,7 +26,7 @@ const post = async (name, data, at = url) => { const r = await fetch(`${at}/api/
 const audio = Buffer.from(toWav(new Float32Array(16000))).toString('base64');
 
 test('a piece is heard twice, and the two amounts stay apart', async () => {
-  const { body } = await post('hear', { lang: 'te', audio });
+  const { body } = await post('hear', { lang: 'te', roster, audio });
   const { body: l } = await post('label', { lang: 'te', roster, want: 1, lines: [{ n: 1, ...body }] });
   assert.equal(l.slots.length, 1); assert.equal(l.slots[0].amount, 20); assert.equal(l.slots[0].second, 120); assert.equal(l.slots[0].kind, 'saving');
   const book = createBook({ lang: 'te', opening: 0, roster }); book.slots = l.slots;
@@ -42,8 +42,8 @@ test('a question about the book returns what to read, not an answer', async () =
 });
 test('bad input is refused before it costs anything', async () => {
   const n = seen.length;
-  assert.equal((await post('hear', { lang: 'xx', audio })).status, 400);
-  assert.equal((await post('hear', { lang: 'te', audio: 'AAAA' })).status, 400);
+  assert.equal((await post('hear', { lang: 'xx', roster, audio })).status, 400);
+  assert.equal((await post('hear', { lang: 'te', roster, audio: 'AAAA' })).status, 400);
   assert.equal((await post('label', { lang: 'te', roster: [], want: 1, lines: [{ n: 1 }] })).status, 400);
   assert.equal((await post('label', { lang: 'te', roster: [{ id: 'a b', name: 'x', native: 'x' }], want: 1, lines: [{ n: 1 }] })).status, 400);
   assert.equal((await post('constructor', {})).status, 404);
@@ -54,7 +54,7 @@ test('files outside the public folder are not served', async () => {
   assert.equal((await fetch(`${url}/`)).status, 200);
 });
 test('without a key the sample still loads and live calls explain why not', async () => {
-  assert.equal((await post('hear', { lang: 'te', audio }, bareUrl)).status, 503);
+  assert.equal((await post('hear', { lang: 'te', roster, audio }, bareUrl)).status, 503);
   assert.equal((await fetch(`${bareUrl}/sample/meeting.json`)).status, 200);
 });
 test('the daily limit stops spending', async () => {

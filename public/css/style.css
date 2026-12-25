@@ -71,6 +71,7 @@ aside button:hover { background: var(--box-deep); }
 aside button.big { background: #fff; color: var(--box-deep); border-color: #fff; font-size: 1.15rem; }
 aside button.big:hover { background: var(--mark); border-color: var(--mark); }
 aside .row { display: flex; flex-wrap: wrap; gap: .5rem; }
+aside .line { margin: 1rem 0 .6rem; }
 aside .why { font-size: .97rem; color: #dcece5; }
 aside label { display: block; font-weight: 600; margin-bottom: .3rem; }
 aside input { width: 100%; font-size: 1.6rem; padding: .3rem .6rem; border: 0; border-radius: 4px; background: #fff; color: var(--ink); font-variant-numeric: tabular-nums; margin-bottom: .7rem; }

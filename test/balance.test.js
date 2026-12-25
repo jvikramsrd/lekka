@@ -94,3 +94,11 @@ test('answering truthfully always ends balanced or in a recount, and it is quick
     assert.ok(entries.every((x) => x.sure === undefined || valueOf(x) === x.truth));
   }
 });
+
+test('an amount of a lakh is asked about first, without a long calculation', () => {
+  const entries = Array.from({ length: 24 }, (_, i) => e(`m${i}`, 'saving', [100, 200, 750, 60][i % 4]));
+  const counted = 6 * 1110; entries[5].heard = 200000; const t = performance.now();
+  const q = nextQuestion({ opening: 0, counted, entries, lang: 'te' });
+  assert.equal(q.ask.id, 'm5'); assert.ok(q.ask.options.some((o) => o.v === 200)); assert.ok(performance.now() - t < 200);
+  entries[5].sure = 200; assert.ok(nextQuestion({ opening: 0, counted, entries, lang: 'te' }).done);
+});

@@ -84,7 +84,17 @@ const doubt = (options) => options.reduce((h, { p }) => (p > 0 ? h - p * Math.lo
 // After this many answers a recount is quicker than more questions.
 export const PATIENCE = 6;
 
+const LAKH = 100_000;
 export function nextQuestion(state) {
+  // A lakh or more is far beyond these payments, so ask about it before working out
+  // anything else. Saaras has written "200" as "2,00,000".
+  const gap = state.counted - bookTotal(state.opening, state.entries);
+  const huge = gap !== 0 && (state.asked ?? 0) < PATIENCE && state.entries.find((e) => e.sure == null && e.heard >= LAKH);
+  if (huge) {
+    const values = [...new Set([huge.usual, huge.heard % 1000 ? null : huge.heard / 1000, ...(huge.again ?? []), huge.heard].filter((v) => v > 0))];
+    const options = values.map((v) => ({ v, p: 1 / values.length }));
+    return { gap, explained: true, likely: 0, entries: state.entries.map((e) => ({ id: e.id, options: e === huge ? options : [{ v: valueOf(e), p: 1 }] })), ask: { id: huge.id, options, huge: true } };
+  }
   const s = solve(state);
   if (s.gap === 0) return { ...s, done: true };
   if (!s.explained || (state.asked ?? 0) >= PATIENCE) return { ...s, recount: true };

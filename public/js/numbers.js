@@ -36,7 +36,13 @@ function hindi(n) {
   }
   return forms;
 }
-export const spoken = (n, lang) => (lang === 'hi' ? hindi(n) : telugu(n));
+const LAKH = 100_000;
+// Every way an amount is said, up to a crore.
+export function spoken(n, lang) {
+  const say = lang === 'hi' ? hindi : telugu; if (n < LAKH) return say(n);
+  const k = Math.floor(n / LAKH); const lakhs = lang === 'hi' ? [...hi99(k), 'laakh'] : [...te99(k), 'laksha'];
+  return n % LAKH ? say(n % LAKH).map((rest) => [...lakhs, ...rest]) : [lakhs];
+}
 
 function edits(a, b, swap, gone) {
   let row = [0];

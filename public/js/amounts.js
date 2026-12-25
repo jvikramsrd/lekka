@@ -38,10 +38,12 @@ function nearWord(w, lang) {
   return hit.length === 1 ? word(hit[0], lang) : null;
 }
 
+// Anything this big is a phone number or a date, not a payment.
+const CRORE = 10_000_000;
 const TOKEN = /\d[\d,]*(?:\.\d+)?|[\p{L}\p{M}]+/gu;
 export function findAmounts(text, lang) {
   const out = []; let cur = null;
-  const close = () => { if (cur) { const v = cur.total + cur.part; if (v >= 5 && Number.isInteger(v)) out.push({ value: v, from: cur.from, to: cur.to }); } cur = null; };
+  const close = () => { if (cur) { const v = cur.total + cur.part; if (v >= 5 && v < CRORE && Number.isInteger(v)) out.push({ value: v, from: cur.from, to: cur.to }); } cur = null; };
   for (const m of text.normalize('NFC').matchAll(TOKEN)) {
     const [t] = m; const at = m.index; const end = at + t.length;
     // Words of one amount stand next to each other, with only a space between.

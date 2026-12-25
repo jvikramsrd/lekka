@@ -1,6 +1,6 @@
 import { decode, hush, listen, playPart, playSamples, playSpeech, shortAnswer, toBase64 } from './audio.js';
 import { KINDS, bookTotal, nextQuestion, valueOf } from './balance.js';
-import { createBook, decide, entriesOf, forSolver, rows, unsure } from './book.js';
+import { createBook, decide, entriesOf, forSolver, rows, silent, tellLine, unsure } from './book.js';
 import { spoken } from './numbers.js';
 import { HEAD, SAY } from './phrases.js';
 import { split, toWav } from './segment.js';
@@ -80,7 +80,7 @@ function addPiece({ start, samples }) {
 async function pump() {
   while (working < 2 && queue.length) {
     const line = queue.shift(); const { book } = S; working++;
-    api('hear', { lang: book.lang, audio: toBase64(toWav(S.audio.get(line.n))) })
+    api('hear', { lang: book.lang, audio: toBase64(toWav(S.audio.get(line.n))), roster: book.roster.map(({ id, name, native }) => ({ id, name, native })) })
       .then((r) => Object.assign(line, r), (e) => { line.a = ''; S.failed.push(line.n); say(e.message); })
       .finally(() => { working--; if (S.book === book) { labelReady(); pump(); render(); } });
   }
@@ -128,12 +128,13 @@ function next() {
   S.ask = null; S.solved = null;
   if (S.failed.length) S.stage = 'failed';
   else {
-    const entries = entriesOf(S.book); const name = unsure(entries).find((e) => !S.skipNames.has(e.id));
+    const entries = entriesOf(S.book); const name = unsure(entries).find((e) => !S.skipNames.has(e.id)); const quiet = silent(S.book, entries)[0];
     if (name) { S.stage = 'names'; S.ask = name; }
+    else if (quiet) { S.stage = 'again'; S.ask = { member: quiet.id, said: null }; }
     else if (S.book.counted == null) S.stage = 'count';
     else {
       const q = nextQuestion({ ...forSolver(S.book), asked: S.book.asked }); S.solved = q;
-      if (q.done) S.stage = 'done'; else if (q.recount) S.stage = 'recount'; else { S.stage = 'ask'; S.ask = { ...entries.find((e) => e.id === q.ask.id), options: q.ask.options }; }
+      if (q.done) S.stage = 'done'; else if (q.recount) S.stage = 'recount'; else { S.stage = 'ask'; S.ask = { ...entries.find((e) => e.id === q.ask.id), options: q.ask.options, huge: q.ask.huge }; }
     }
   }
   keep(); render();
@@ -222,11 +223,24 @@ function renderSide() {
     failed: () => [h('h2', {}, `${new Set(S.failed).size} ${new Set(S.failed).size === 1 ? 'piece was' : 'pieces were'} not heard`), h('p', {}, S.note), h('button', { class: 'big', onclick: retry }, 'Try them again')],
     names: () => {
       const known = ask.member !== 'unknown'; const m = nameOf(ask.member);
-      const others = S.book.roster.filter((x) => x.id !== ask.member);
+      // Whoever has not been heard yet is the likeliest owner of a payment with no name.
+      const quiet = new Set(silent(S.book).map((x) => x.id));
+      const others = S.book.roster.filter((x) => x.id !== ask.member).sort((a, b) => quiet.has(b.id) - quiet.has(a.id));
       return [h('h2', {}, !ask.kindSure ? `${known ? `${m.name}’s` : 'This'} ${rs(ask.heard)}: what was it for?` : `Whose ${KIND[ask.kind][1]} is this ${rs(ask.heard)}?`),
         h('p', {}, 'The cash total can’t show a wrong name or column, so please check.'), listenTo(ask),
         !ask.kindSure ? h('div', { class: 'choices names' }, Object.keys(KIND).map((k) => h('button', { class: k === ask.kind ? 'big' : '', onclick: () => settle(ask.id, { kind: k }) }, KIND[k][0])), h('button', { onclick: () => settle(ask.id, { kind: 'none' }) }, 'Not a payment'))
-          : h('div', { class: 'choices names' }, known && h('button', { class: 'big', onclick: () => settle(ask.id, { member: ask.member }) }, m.name), others.map((x) => h('button', { onclick: () => settle(ask.id, { member: x.id }) }, x.name)), h('button', { onclick: () => settle(ask.id, { kind: 'none' }) }, 'Not a payment'))];
+          : h('div', { class: 'choices names' }, known && h('button', { class: 'big', onclick: () => settle(ask.id, { member: ask.member }) }, m.name), others.map((x) => h('button', { class: !known && quiet.has(x.id) ? 'big' : '', onclick: () => settle(ask.id, { member: x.id }) }, x.name)), h('button', { onclick: () => settle(ask.id, { kind: 'none' }) }, 'Not a payment'))];
+    },
+    again: () => {
+      const m = nameOf(ask.member); const mine = entriesOf(S.book).filter((e) => e.member === m.id); const kinds = ['saving', ...(m.owes > 0 ? ['repayment', 'interest'] : [])];
+      const inputs = kinds.map((k) => [k, h('input', { type: 'number', inputmode: 'numeric', min: 0, step: 1, id: `say-${k}`, value: ask.said?.[k] ?? (mine.filter((e) => e.kind === k).reduce((s, e) => s + valueOf(e), 0) || null) })]);
+      const none = mine.every((e) => e.missing);
+      return [h('h2', {}, none ? `${m.name} was not heard` : `Part of ${m.name}’s line was not heard`), h('p', {}, 'Ask her to say it once more, close to the phone.'),
+        h('div', { class: 'row' }, S.live && h('button', { onclick: () => speak(SAY[L].again(m.native)) }, 'Ask her aloud'), S.live && h('button', { class: ask.said ? '' : 'big', onclick: (ev) => sayAgain(ev.target) }, 'Record her line')),
+        ask.said && h('p', { class: 'why' }, `Heard: “${ask.said.heard}”. Check the amounts with her before writing them in.`),
+        h('form', { class: 'line', onsubmit: (ev) => { ev.preventDefault(); tellLine(S.book, m.id, Object.fromEntries(inputs.map(([k, i]) => [k, Math.max(0, Math.round(Number(i.value) || 0))]))); next(); } },
+          inputs.map(([k, i]) => [h('label', { for: i.id }, KIND[k][0]), i]).flat(), h('button', { class: ask.said || !S.live ? 'big' : '' }, 'Write in her line')),
+        h('div', { class: 'row' }, h('button', { onclick: () => { (S.book.skipped ??= []).push(m.id); next(); } }, 'She is not here'))];
     },
     count: () => {
       const input = h('input', { type: 'number', inputmode: 'numeric', min: 0, step: 1, id: 'cash', value: S.sample?.counted ?? null });
@@ -239,6 +253,7 @@ function renderSide() {
       const sound = (v) => spoken(v, L)[0].join(' ');
       return [compare(), h('h2', {}, ask.missing ? `${m.name}, did you pay your ${KIND[ask.kind][1]} today?` : `${m.name}, was your ${KIND[ask.kind][1]} ${offer.filter(Boolean).map(rs).join(' or ')}?`),
         h('p', { class: 'why' }, ask.missing ? `No ${KIND[ask.kind][1]} was heard from her, and ${rs(best || ask.usual)} would explain the gap.`
+          : ask.huge ? `Lekka wrote ${rs(ask.heard)}, which is far more than a usual payment. Noise can add zeros to an amount.`
           : `Lekka wrote ${rs(ask.heard)}, but ${best ? `“${sound(best)}” (${best}) can sound like “${sound(ask.heard)}” (${ask.heard})` : 'the money may not have been paid'}. The shaded amounts could explain the gap too, and her answer would settle the most.`),
         h('div', { class: 'choices' }, offer.map((v) => h('button', { class: 'big', onclick: () => settle(ask.id, { amount: v }) }, v ? rs(v) : 'She did not pay'))),
         h('div', { class: 'row' }, listenTo(ask), S.live && h('button', { onclick: () => speak(question) }, 'Ask her aloud'), S.live && h('button', { onclick: (ev) => hearAnswer(ev.target, offer, question) }, 'Answer by voice'), h('button', { onclick: () => fix(ask) }, 'Something else'))];
@@ -276,6 +291,16 @@ async function byVoice(button, then) {
 const hearAnswer = (button, options, question) => byVoice(button, async (audio) => {
   const id = S.ask.id; const r = await api('answer', { lang: S.book.lang, audio, options, question });
   if (r.amount != null) { say(`She said: ${r.heard}`); settle(id, { amount: r.amount }); } else { say(r.heard ? `Heard “${r.heard}”, which doesn’t settle it. Tap the amount instead.` : 'Nothing was heard. Try again, closer to the phone.'); render(); }
+});
+// Her line again, from close by. It only fills in the boxes: she still has to agree.
+const sayAgain = (button) => byVoice(button, async (audio) => {
+  const { ask, book } = S; const roster = book.roster.map(({ id, name, native }) => ({ id, name, native }));
+  const l = await api('hear', { lang: book.lang, audio, roster }); if (S.ask !== ask) return;
+  if (!l.a) { say('Nothing was heard. Try again, closer to the phone.'); return render(); }
+  const { slots } = await api('label', { lang: book.lang, want: 1, roster, lines: [{ n: 1, a: l.a, b: l.b }] });
+  if (S.ask !== ask) return;
+  const said = { heard: l.a }; slots.forEach((x) => { if (KINDS[x.kind]) said[x.kind] = x.amount; });
+  S.ask = { ...ask, said }; say(''); render();
 });
 const askBook = (button) => byVoice(button, async (audio) => {
   const r = await api('ask', { lang: S.book.lang, audio, roster: S.book.roster.map(({ id, name, native }) => ({ id, name, native })) });

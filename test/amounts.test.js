@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findAmounts, pairUp } from '../public/js/amounts.js';
+import { distance, spoken } from '../public/js/numbers.js';
 import { say } from '../scripts/meetings.js';
 const v = (t, l = 'te') => findAmounts(t, l).map((x) => x.value);
 
@@ -25,4 +26,14 @@ test('two hearings line up even when one missed an amount', () => {
   const a = [200, 20, 75].map((value) => ({ value })); const b = [200, 120, 90, 75].map((value) => ({ value }));
   const p = pairUp(a, b).map(([x, y]) => [x?.value ?? null, y?.value ?? null]);
   assert.deepEqual(p[0], [200, 200]); assert.deepEqual(p.at(-1), [75, 75]); assert.equal(p.length, 4);
+});
+
+// "Saving 200" was once heard as "saving 2,00,000" in a loud meeting, and stopped the book.
+test('huge amounts do not stop the book, and phone numbers are not payments', () => {
+  assert.deepEqual(findAmounts('పొదుపు 2,00,000 రూపాయలు', 'te').map((x) => x.value), [200000]);
+  assert.deepEqual(findAmounts('ఫోన్ 9876543210', 'te'), []);
+  for (const lang of ['te', 'hi']) for (const v of [100000, 100005, 250000, 1200000, 9999999]) {
+    assert.ok(spoken(v, lang).every((f) => f.length && f.every(Boolean)), `${lang} ${v}`);
+    assert.ok(Number.isFinite(distance(v, 200, lang)));
+  }
 });

@@ -4,7 +4,7 @@
 //   npm run eval -- 6 1,2,3    (noise level in dB, meeting numbers)
 import { createSarvam } from '../lib/sarvam.js';
 import { nextQuestion, valueOf } from '../public/js/balance.js';
-import { decide, entriesOf, forSolver, unsure } from '../public/js/book.js';
+import { decide, entriesOf, forSolver, silent, tellLine, unsure } from '../public/js/book.js';
 import { heardMeeting } from './heard.js';
 import { label, pool } from './pipeline.js';
 import { pairUp } from '../public/js/amounts.js';
@@ -38,17 +38,21 @@ const done = await pool(seeds, 2, async (seed) => {
   let names = 0;
   for (; names < 12; names++) { const e = unsure(entriesOf(book))[0]; if (!e) break; decide(book, e.id, { kind: e.kind, ...correct(e) }); }
   const named = wrong(entriesOf(book), meeting.truth);
+  // Members nothing was heard from say their line again.
+  const again = silent(book);
+  for (const m of again) tellLine(book, m.id, Object.fromEntries(['saving', 'repayment', 'interest'].map((k) => [k, meeting.truth.find((t) => t.member === m.id && t.kind === k)?.amount ?? 0])));
+  const repeated = wrong(entriesOf(book), meeting.truth);
   let asked = 0; let end;
   for (;; asked++) {
     end = nextQuestion({ ...forSolver(book), asked }); if (!end.ask) break;
     const e = entriesOf(book).find((x) => x.id === end.ask.id); decide(book, e.id, { ...correct(e), ...(real.has(e.id) && { amount: real.get(e.id)?.value ?? 0 }) });
   }
-  return { seed, first, names, named, asked, end: end.done ? 'balanced' : 'recount', last: wrong(entriesOf(book), meeting.truth), size: meeting.truth.length };
+  return { seed, first, names, named, again: again.length, repeated, asked, end: end.done ? 'balanced' : 'recount', last: wrong(entriesOf(book), meeting.truth), size: meeting.truth.length };
 });
 for (const d of done) {
-  console.log(`meeting ${d.seed}: ${d.size} payments | wrong at first ${d.first.length} | ${d.names} name checks -> ${d.named.length} | ${d.asked} cash questions -> ${d.last.length} | ${d.end}`);
+  console.log(`meeting ${d.seed}: ${d.size} payments | wrong at first ${d.first.length} | ${d.names} name checks -> ${d.named.length} | ${d.again} repeats -> ${d.repeated.length} | ${d.asked} cash questions -> ${d.last.length} | ${d.end}`);
   if (verbose) { if (d.first.length) console.log('    first:', d.first.join('; ')); if (d.last.length) console.log('    left: ', d.last.join('; ')); }
 }
 const right = (k) => done.filter((d) => !d[k].length).length;
 const total = done.reduce((s, d) => s + d.size, 0); const n = done.length;
-console.log(`${snr} dB, ${n} meetings, ${total} payments: whole book right ${right('first')} -> ${right('named')} after names -> ${right('last')} after cash. Name checks ${(done.reduce((s, d) => s + d.names, 0) / n).toFixed(1)}, cash questions ${(done.reduce((s, d) => s + d.asked, 0) / n).toFixed(1)} per meeting. Balanced but wrong: ${done.filter((d) => d.end === 'balanced' && d.last.length).length}`);
+console.log(`${snr} dB, ${n} meetings, ${total} payments: whole book right ${right('first')} -> ${right('named')} after names -> ${right('repeated')} after repeats -> ${right('last')} after cash. Name checks ${(done.reduce((s, d) => s + d.names, 0) / n).toFixed(1)}, repeats ${(done.reduce((s, d) => s + d.again, 0) / n).toFixed(1)}, cash questions ${(done.reduce((s, d) => s + d.asked, 0) / n).toFixed(1)} per meeting. Balanced but wrong: ${done.filter((d) => d.end === 'balanced' && d.last.length).length}`);
