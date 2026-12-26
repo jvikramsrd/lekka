@@ -174,11 +174,11 @@ function renderStart() {
   }
   if (S.stage === 'meeting' && rec) return el.replaceChildren(h('button', { class: 'recording', onclick: stopRecording }, 'End the meeting'), h('span', { class: 'clock' }, clock(S.time)));
   if (S.stage === 'working') return el.replaceChildren(h('progress', { 'aria-label': 'Writing the book' }), h('span', {}, 'Writing the book'));
-  el.replaceChildren(
+  el.replaceChildren(...[
     h('button', { class: S.sample ? '' : 'main', onclick: () => openSample(true) }, S.sample ? 'Play the sample again' : 'Play the sample meeting'),
     S.live && h('button', { onclick: record }, 'Record your meeting'), S.live && h('button', { onclick: fromFile }, 'Use a recording'),
     h('button', { onclick: () => editGroup() }, S.group.roster.length ? 'Your group' : 'Set up your group'),
-  );
+  ].filter(Boolean));
 }
 
 function renderSheet() {
