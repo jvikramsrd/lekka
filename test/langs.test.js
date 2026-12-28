@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { byRule, kindByRule } from '../lib/names.js';
-import { withoutAmounts, writeMinutes } from '../lib/minutes.js';
+import { withoutAmounts, writeMinutes, besidesPayments } from '../lib/minutes.js';
 import { findAmounts } from '../public/js/amounts.js';
 import { nextQuestion } from '../public/js/balance.js';
 import { example } from '../public/js/examples.js';
@@ -66,7 +66,7 @@ test('the solver asks about the misheard amount in every language', () => {
 test('no amount reaches the model that writes the minutes, and none comes back', async () => {
   assert.doesNotMatch(withoutAmounts('నాకు మూడు వేల రూపాయలు, ₹3,000 అప్పు కావాలి', 'te'), /\d|మూడు|వేల/);
   let sent = ''; const fake = { ask: async (q) => { sent = q.user; return { points: [{ native: 'సరోజ అప్పు అడిగింది', english: 'Saroja asked for a loan' }, { native: 'అప్పు 3000', english: 'A loan' }, { native: 'అప్పు ఇచ్చారు', english: 'They gave three thousand' }] }; } };
-  const points = await writeMinutes(fake, { lines: ['సరోజకి 3,000 అప్పు'], roster: [{ name: 'Saroja', native: 'సరోజ' }], lang: LANGS.te, code: 'te' });
+  const points = await writeMinutes(fake, { lines: ['సరోజకి 3,000 అప్పు కావాలి'], roster: [{ name: 'Saroja', native: 'సరోజ' }], lang: LANGS.te, code: 'te' });
   assert.doesNotMatch(sent, /\d/); assert.deepEqual(points.map((p) => p.english), ['Saroja asked for a loan']);
 });
 test('short names of columns are there for every language', () => { for (const l of all) for (const k of [...kinds, 'loan', 'withdrawal']) assert.ok(HEAD[l][k]); });
@@ -80,4 +80,14 @@ test('spellings Saaras really wrote', () => {
   assert.deepEqual(v('തവണ ആയിരത്തി ഇരുനൂറ്റമ്പത് രൂപ പലിശ അറുപത് രൂപ', 'ml'), [1250, 60]);
   assert.deepEqual(v('two thousand and seventy five rupees seven thousand four hundred and ten rupees', 'en'), [2075, 7410]); assert.deepEqual(v('മുന്നൂറ്റമ്പത് രൂപ', 'ml'), [350]);
   assert.deepEqual(v('ଲକ୍ଷ୍ମୀ ସଞ୍ଚୟ ସହେ ଟଙ୍କା', 'od'), [100]); assert.deepEqual(v('ତାଙ୍କ ସହ ଆସିଲି', 'od'), []);
+});
+test('minutes are not written from payments alone', async () => {
+  for (const l of all) {
+    const { roster, lines } = example(l);
+    lines.forEach((x) => assert.equal(besidesPayments(x.words, roster, l), false, `${l}: ${x.words}`));
+    assert.deepEqual(await writeMinutes({ ask: () => assert.fail('105B was asked') }, { lines: lines.map((x) => x.words), roster, lang: LANGS[l], code: l }), []);
+  }
+  assert.ok(besidesPayments('సరోజకి మూడు వేల రూపాయలు అప్పు కావాలి, విత్తనాలకి', example('te').roster, 'te'));
+  assert.ok(besidesPayments('లక్ష్మికి 3000 అప్పు కావాలి', example('te').roster, 'te'));
+  assert.ok(besidesPayments('வரும் வெள்ளிக்கிழமை கூட்டம் நடத்தலாம்', example('ta').roster, 'ta'));
 });

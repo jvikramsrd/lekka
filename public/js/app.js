@@ -502,9 +502,9 @@ function editGroup(then) {
       if (c.state === 'none') return h('p', {}, `The ${word} add up to ${rs(c.sum)}. Lekka did not find a total for them on the page.`);
       if (c.state === 'right') return h('p', { class: 'right' }, `The ${word} add up to ${rs(c.sum)}, the same as the total on the page.`);
       c.rows.forEach((i) => cellOf(trs[i], k).classList.add('gap'));
-      return h('p', { class: 'wrong' }, `The ${word} add up to ${rs(c.sum)}, but the page says ${rs(c.total)}. ${c.rows.length ? 'One of the outlined amounts could explain it.' : 'Check every amount in that column.'}${c.foot ? ' The total may also have been misread.' : ''}`);
+      return h('p', { class: 'wrong' }, `The ${word} add up to ${rs(c.sum)}, but the page says ${rs(c.total)}. ${c.rows.length ? 'One of the outlined amounts could explain it.' : 'Check every amount in that column.'}${c.foot ? ' The total may also have been misread,' : ' If they are all right, the page itself was'}${c.foot ? ' or the page added up wrongly.' : ' added up wrongly.'}`);
     });
-    paper.replaceChildren(h('p', {}, `Lekka read ${page.members.length} members. Check each line against your book before you save.${page.members.some((m) => Object.entries(m.sure).some(([k, v]) => m[k] != null && v < 0.8)) ? ' It is less sure of the shaded ones.' : ''}`), ...lines);
+    paper.replaceChildren(h('p', {}, `Lekka read ${page.members.length} members. Check each line against your book before you save.${page.members.some((m) => Object.entries(m.sure).some(([k, v]) => m[k] && v < 0.8)) ? ' It is less sure of the shaded ones.' : ''}`), ...lines);
   }
   body.addEventListener('input', (ev) => { ev.target.classList.remove('faint'); checkPage(); });
   async function fromPage(blob) {
@@ -514,7 +514,7 @@ function editGroup(then) {
       page = got; body.replaceChildren();
       for (const m of got.members) {
         const tr = row(Object.fromEntries(Object.entries(m).filter(([, v]) => v != null)));
-        for (const [k, v] of Object.entries(m.sure)) if (m[k] != null && v < 0.8) cellOf(tr, k === 'name' && m.native ? 'native' : k).classList.add('faint');
+        for (const [k, v] of Object.entries(m.sure)) if (m[k] && v < 0.8) cellOf(tr, k === 'name' && m.native ? 'native' : k).classList.add('faint');
       }
       if (got.cash != null) opening.value = got.cash;
       checkPage();

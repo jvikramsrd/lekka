@@ -30,6 +30,8 @@ Speech recognition alone does not fix this. In a noisy room it hears "noota irav
 6. Each member can hear her own line read aloud, so she need not be able to read it. If she speaks another language than the group, she hears it in hers. The same line can be sent to her as a voice message.
 7. Lekka writes the minutes in the group's language and in English, ready to print and sign. Closed meetings stay in a passbook, for the group or for one member.
 
+**The first time,** nobody has to type in the group. Photograph the page of the paper book that lists the members, and Lekka fills in names, savings and loans, then checks its reading against the page's own totals.
+
 **No amount changes unless a person agrees.** If no misheard amount explains the gap, or six answers have not settled it, Lekka says so and asks for a recount. It never forces the book to balance.
 
 ## Languages
@@ -42,7 +44,7 @@ A new language is more than a translation here, because Lekka has to know how it
 
 On 28 December 2026 we ran a check like it on the live app. In each language Bulbul said five lines with 13 amounts, from 20 to 7,410, then answered Lekka's five kinds of question: the cash total, 20 or 120, yes, no, and whose it was. Every answer was understood in all 11 languages. Saaras got every amount right in both hearings, except one: in Kannada, Lekka could not read the way 83 was written in the second hearing.
 
-The first run found four things, now fixed. The worst was that Bulbul's Kannada voice, given digits, drops the end of a number and says 120 as "one hundred", so Lekka now writes Kannada numbers out as words. The others were spellings of numbers in Malayalam, Odia and English that Lekka could not read. These are clean computer voices in a silent room, the easiest case there is.
+The first run found four things, now fixed. The worst was that Bulbul's Kannada voice, given digits, drops the end of a number and says 120 as "one hundred", so Lekka now writes Kannada numbers out as words. The others were spellings of numbers in Malayalam, Odia and English that Lekka could not read. These are clean computer voices in a silent room, the easiest case there is. The whole spoken conversation, from the cash count to the corrected book, was also run on the live app in Telugu and Tamil, with a computer voice in place of the microphone.
 
 ## How it finds the wrong amount
 
@@ -52,6 +54,12 @@ The first run found four things, now fixed. The worst was that Bulbul's Kannada 
 
 The cash cannot show a wrong *name*, since the total stays the same. So names and kinds are checked separately, and a person is asked when the checks disagree.
 
+## Reading the paper book
+
+Setting up a group means copying every member's savings and loan out of the old book, which is slow and easy to get wrong. Sarvam's Document AI reads them from a photo instead. A page like this usually has a total at the foot of each column, so Lekka has a hard fact to check against here too (`public/js/page.js`): if the rows do not add up to the total, it outlines the amounts where one misread digit would explain the whole gap. Amounts it is unsure of are shaded. Nothing is saved until a person has checked it.
+
+*Set up your group*, then *Try a sample page*, shows it on [a made-up page](public/sample/page.jpg). On the live app on 28 December 2026 it got all 10 names and all 30 amounts (usual saving, total saved and loan) right, and again when the same photo was shrunk to 900 pixels, darkened and tilted, or blurred. Shrunk, darkened, tilted and blurred all at once, it got one name wrong and no amounts. That page uses a font that looks like handwriting. **It has not been tried on a real handwritten book.**
+
 ## Where each Sarvam model is used
 
 | Model | Job |
@@ -60,9 +68,10 @@ The cash cannot show a wrong *name*, since the total stays the same. So names an
 | Sarvam Prism | Whose money it was and what kind, with a chance for each. Also understands spoken answers: which amount, whose it was, and whether she agrees. Below 70% it counts as no answer, and Lekka asks again |
 | Sarvam 105B | Understands a member's own question, such as "how much does Padma still owe?", and writes the minutes. The figures come from the book |
 | Bulbul v4 Flash and v3 | Lekka's voice. v4 Flash where it has a voice made for conversation, v3 in the other languages |
-| Transliteration | Names typed in English are written in the group's script, and in a member's own |
+| Document AI | Reads members, savings and loans from a photo of the paper book, with how sure it is of each |
+| Transliteration | Names typed in English are written in the group's script, and in a member's own. Names read from the paper book are written in English letters |
 
-No language model writes a number or adds one up. Code finds the amounts in the transcript, so one can be misheard but never made up. Amounts are taken out of the transcript before 105B sees it for the minutes, and any point it writes with a number in it is thrown away.
+In a meeting, no language model writes a number or adds one up. Code finds the amounts in the transcript, so one can be misheard but never made up. Amounts are taken out of the transcript before 105B sees it for the minutes, and any point it writes with a number in it is thrown away. Lines with nothing in them but payments are left out, because given only those it made points up.
 
 ## How well it works
 
@@ -109,6 +118,7 @@ Without a key the sample meeting still works. [Deploy it on Render](https://rend
 
 - The book stays in the browser. The server stores nothing.
 - The meeting's sound passes through the server to Sarvam to be written down, and is never saved to disk. It stays in the page until you close it.
+- A photo of the paper book passes through the server to Sarvam's Document AI, which says it keeps documents for 8 days. The server does not save it.
 - The microphone is on during the meeting, and in a conversation only while it says it is your turn.
 - Everyone in the room is recorded, so ask them first.
 
