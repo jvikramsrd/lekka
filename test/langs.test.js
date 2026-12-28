@@ -5,7 +5,7 @@ import { withoutAmounts, writeMinutes } from '../lib/minutes.js';
 import { findAmounts } from '../public/js/amounts.js';
 import { nextQuestion } from '../public/js/balance.js';
 import { example } from '../public/js/examples.js';
-import { LANGS, inScript, numberTable, tidy } from '../public/js/langs.js';
+import { LANGS, inScript, numberTable, tidy, forVoice, sayNumber } from '../public/js/langs.js';
 import { distance, roman, spoken } from '../public/js/numbers.js';
 import { HEAD, LABEL, SAY } from '../public/js/phrases.js';
 
@@ -70,3 +70,13 @@ test('no amount reaches the model that writes the minutes, and none comes back',
   assert.doesNotMatch(sent, /\d/); assert.deepEqual(points.map((p) => p.english), ['Saroja asked for a loan']);
 });
 test('short names of columns are there for every language', () => { for (const l of all) for (const k of [...kinds, 'loan', 'withdrawal']) assert.ok(HEAD[l][k]); });
+test('Kannada numbers are spoken as words, and read back as the same number', () => {
+  for (let n = 5; n < 100_000; n += n < 1000 ? 1 : 37) assert.deepEqual(findAmounts(`${sayNumber(n, 'kn')} ರೂಪಾಯಿ`, 'kn').map((a) => a.value), [n], sayNumber(n, 'kn'));
+  assert.equal(forVoice('ಬಡ್ಡಿ 20 ರೂಪಾಯಿಯೇ, 1,250 ರೂಪಾಯಿಯೇ?', 'kn'), 'ಬಡ್ಡಿ ಇಪ್ಪತ್ತು ರೂಪಾಯಿಯೇ, ಸಾವಿರದ ಇನ್ನೂರ ಐವತ್ತು ರೂಪಾಯಿಯೇ?');
+  assert.equal(sayNumber(125_000, 'kn'), 'ಒಂದು ಲಕ್ಷದ ಇಪ್ಪತ್ತೈದು ಸಾವಿರ'); assert.equal(forVoice('వడ్డీ 120', 'te'), 'వడ్డీ 120');
+});
+test('spellings Saaras really wrote', () => {
+  const v = (t, l) => findAmounts(tidy(t), l).map((a) => a.value);
+  assert.deepEqual(v('തവണ ആയിരത്തി ഇരുനൂറ്റമ്പത് രൂപ പലിശ അറുപത് രൂപ', 'ml'), [1250, 60]);
+  assert.deepEqual(v('ଲକ୍ଷ୍ମୀ ସଞ୍ଚୟ ସହେ ଟଙ୍କା', 'od'), [100]); assert.deepEqual(v('ତାଙ୍କ ସହ ଆସିଲି', 'od'), []);
+});

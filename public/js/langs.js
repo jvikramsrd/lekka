@@ -78,11 +78,11 @@ const SAID = {
   },
   ml: {
     hundred: listed(['', 'നൂറ്/ഒരുനൂറ്', 'ഇരുന്നൂറ്/ഇരുനൂറ്', 'മുന്നൂറ്', 'നാനൂറ്/നാന്നൂറ്', 'അഞ്ഞൂറ്', 'അറുനൂറ്/അറുന്നൂറ്', 'എഴുനൂറ്/എഴുന്നൂറ്', 'എണ്ണൂറ്', 'തൊള്ളായിരം'],
-      (x) => (x.endsWith('ം') ? [x.replace(/ം$/, 'ത്തി')] : [x.replace(/ൂറ്$/, 'ൂറ്റി')])),
+      (x) => (x.endsWith('ം') ? [x.replace(/ം$/, 'ത്തി')] : [x.replace(/ൂറ്$/, 'ൂറ്റി'), x.replace(/ൂറ്$/, 'ൂറ്റ')])),
     thousand: (k, w) => {
       const own = { 1: ['ആയിരം', 'ഒരായിരം'], 5: ['അയ്യായിരം'], 8: ['എണ്ണായിരം'], 9: ['ഒമ്പതിനായിരം'], 10: ['പതിനായിരം'] }[k] ?? [];
       const alone = [...own, ...each(w, (x) => [`${x.replace(/[്ു]$/, '')}ായിരം`, `${x} ആയിരം`])];
-      return { alone, before: alone.map((x) => x.replace(/ം$/, 'ത്തി')) };
+      return { alone, before: each(alone, (x) => [x.replace(/ം$/, 'ത്തി'), x.replace(/ം$/, 'ത്ത')]) };
     },
   },
   kn: {
@@ -122,4 +122,20 @@ export function numberTable(lang) {
     }
   }
   const t = { small, thousands, halves }; tables.set(lang, t); return t;
+}
+
+// Given digits, Bulbul's Kannada voice drops the end of a number: it reads 120 as "one
+// hundred" and 7410 as "seven thousand four hundred". Written as words it says them right.
+const IN_WORDS = { kn: { lakh: ['ಲಕ್ಷ', 'ಲಕ್ಷದ'] } };
+export function sayNumber(n, lang) {
+  const { small, thousands } = numberTable(lang); const [alone, before] = IN_WORDS[lang].lakh; const out = [];
+  const lakhs = Math.floor(n / 100_000); const k = Math.floor(n / 1000) % 100; const rest = n % 1000;
+  if (lakhs) out.push(small[lakhs][0], n % 100_000 ? before : alone);
+  if (k) out.push(thousands[k][rest ? 'before' : 'alone'][0]);
+  if (rest) out.push(small[rest][0]);
+  return out.join(' ');
+}
+export function forVoice(text, lang) {
+  if (!IN_WORDS[lang]) return text;
+  return text.replace(/\d[\d,]*\d|\d/g, (d) => { const n = Number(d.replaceAll(',', '')); return n > 0 && n < 10_000_000 ? sayNumber(n, lang) : d; });
 }

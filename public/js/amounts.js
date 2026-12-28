@@ -85,7 +85,7 @@ export function findAmounts(text, lang) {
 // "നൂറ്റി ഇരുപത്" and "നൂറ്റിയിരുപത്" are both 120. So spaces and those changes are taken
 // out of the transcript and the table alike before they are compared.
 const VOWELS = { 0x05: '', 0x06: 0x3e, 0x07: 0x3f, 0x08: 0x40, 0x09: 0x41, 0x0a: 0x42, 0x0e: 0x46, 0x0f: 0x47, 0x10: 0x48, 0x12: 0x4a, 0x13: 0x4b, 0x14: 0x4c };
-const SAME = [[/ঊ/g, 'উ'], [/ੱ/g, ''], [/ળ/g, 'લ'], [/[ൻ]/g, 'ന്'], [/[ൺ]/g, 'ണ്'], [/ന്പ/g, 'മ്പ'], [/ऱ/g, 'र'], [/ঁ/g, ''], [/ଁ/g, ''], [/ँ/g, '']];
+const SAME = [[/ঊ/g, 'উ'], [/ੱ/g, ''], [/ળ/g, 'લ'], [/[ൻ]/g, 'ന്'], [/[ൺ]/g, 'ണ്'], [/ന്പ/g, 'മ്പ'], [/ऱ/g, 'र'], [/ঁ/g, ''], [/ଁ/g, ''], [/ସହେ/g, 'ଶହେ'], [/ँ/g, '']];
 const JOINS = new Set(['ta', 'kn', 'ml']);
 function bare(s, lang) {
   let t = tidy(s).toLowerCase().replace(/[\s-]/g, '').normalize('NFD').replace(/[\u093c\u09bc\u0a3c\u0abc\u0b3c]/g, '').normalize('NFC');

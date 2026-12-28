@@ -7,7 +7,7 @@ import { namesIn } from '../lib/names.js';
 import { SarvamError, createSarvam } from '../lib/sarvam.js';
 import { findAmounts } from '../public/js/amounts.js';
 import { example } from '../public/js/examples.js';
-import { LANGS, tidy } from '../public/js/langs.js';
+import { LANGS, forVoice, tidy } from '../public/js/langs.js';
 import { SAY } from '../public/js/phrases.js';
 import { voicesFor } from '../server.js';
 import { hearTwice } from './pipeline.js';
@@ -21,7 +21,7 @@ for (const l of langs) {
   let voices = voicesFor(l, process.env); let digits = 0; let words = 0; let names = 0; let all = 0;
   for (const [i, text] of said.entries()) {
     let wav;
-    while (!wav) try { wav = Buffer.from(await sarvam.speak(text, { language: LANGS[l].code, ...voices[0], pace: 0.95, codec: 'wav', rate: 16000 }), 'base64'); } catch (e) { if (!(e instanceof SarvamError) || voices.length < 2) throw e; console.log(`${l}: ${voices[0].voice} was refused: ${e.message}`); voices = voices.slice(1); }
+    while (!wav) try { wav = Buffer.from(await sarvam.speak(forVoice(text, l), { language: LANGS[l].code, ...voices[0], pace: 0.95, codec: 'wav', rate: 16000 }), 'base64'); } catch (e) { if (!(e instanceof SarvamError) || voices.length < 2) throw e; console.log(`${l}: ${voices[0].voice} was refused: ${e.message}`); voices = voices.slice(1); }
     const { a, b } = await hearTwice(sarvam, wav, l, roster); const want = amounts(text, l); const who = roster[Math.min(i, 2)].id;
     all++; digits += amounts(a, l) === want; words += amounts(b, l) === want; const named = namesIn(tidy(a), roster, l).some((n) => n.id === who); names += named;
     if (amounts(a, l) !== want || amounts(b, l) !== want || !named) wrong.push(`${l} said:  ${text}\n   digits: ${a}\n   words:  ${b}`);

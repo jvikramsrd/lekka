@@ -7,7 +7,7 @@ import { LANGS, listenFor, readAnswer, readKind, readLines, readQuestion, readWh
 import { writeMinutes } from './lib/minutes.js';
 import { SarvamError, createSarvam } from './lib/sarvam.js';
 import { findAmounts } from './public/js/amounts.js';
-import { inScript, tidy } from './public/js/langs.js';
+import { forVoice, inScript, tidy } from './public/js/langs.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = {
@@ -109,7 +109,7 @@ export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, e
         let audio;
         const voices = voicesFor(b.lang, env).filter((v) => !refused.has(v.voice));
         for (const [i, v] of voices.entries()) {
-          try { audio = await sarvam.speak(words, { language: code, ...v, pace: 0.95 }); break; } catch (e) {
+          try { audio = await sarvam.speak(forVoice(words, b.lang), { language: code, ...v, pace: 0.95 }); break; } catch (e) {
             if (i === voices.length - 1 || ![400, 404, 422].includes(e.status)) throw e;
             refused.add(v.voice); console.error(`Voice ${v.voice} was refused, so another is used: ${e.message}`);
           }
