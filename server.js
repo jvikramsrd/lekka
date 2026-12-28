@@ -3,8 +3,11 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LANGS, readAnswer, readLines, listenFor, readQuestion } from './lib/ledger.js';
+import { LANGS, listenFor, readAnswer, readKind, readLines, readQuestion, readWho, readYesNo } from './lib/ledger.js';
+import { writeMinutes } from './lib/minutes.js';
 import { SarvamError, createSarvam } from './lib/sarvam.js';
+import { findAmounts } from './public/js/amounts.js';
+import { inScript, tidy } from './public/js/langs.js';
 
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = {
@@ -12,14 +15,28 @@ const TYPES = {
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.json': 'application/json',
 };
 const MAX_BODY = 2_000_000; // 30 s of 16 kHz speech is 1.3 MB as base64
-const VOICE = { te: 'ishita', hi: 'ishita' };
+// Bulbul v4 Flash has voices made for conversation in these languages. In the others,
+// and whenever a voice is refused, Lekka speaks as Ishita of Bulbul v3, who can speak
+// all eleven.
+const TALKS = {
+  te: 'kavitha_te_conversation', hi: 'roopa_hi_conversational', kn: 'chaitra_kn_conversation', mr: 'ishita_mr_conversational',
+  bn: 'roopa_bn_conversational', gu: 'pooja_gu_conversational', en: 'ishita_en_customer',
+};
+export function voicesFor(lang, env = {}) {
+  const own = env[`TTS_VOICE_${lang.toUpperCase()}`];
+  return [
+    own && { model: env.TTS_MODEL || 'bulbul:v3', voice: own },
+    TALKS[lang] && { model: 'bulbul:v4-flash', voice: TALKS[lang] },
+    { model: 'bulbul:v3', voice: 'ishita' },
+  ].filter(Boolean);
+}
 
 class BadRequest extends Error {}
 const need = (ok, message) => { if (!ok) throw new BadRequest(message); };
 const text = (v, max) => { need(typeof v === 'string' && v.trim() && v.length <= max, 'Missing or too long text'); return v.trim(); };
 
 export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, env = {} } = {}) {
-  const day = { date: '', used: 0 }; const hits = new Map(); const spoken = new Map();
+  const day = { date: '', used: 0 }; const hits = new Map(); const spoken = new Map(); const refused = new Set();
   const sarvam = createSarvam({
     key, base, backoff,
     onRequest() {
@@ -39,7 +56,7 @@ export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, e
   };
   const rosterOf = (b) => {
     need(Array.isArray(b.roster) && b.roster.length > 0 && b.roster.length <= 25, 'A group has 1 to 25 members');
-    return b.roster.map((m) => { need(/^[\w-]{1,24}$/.test(m.id) && m.id !== 'unknown', 'Bad member id'); return { id: m.id, name: text(m.name, 40), native: text(m.native, 40) }; });
+    return b.roster.map((m) => { need(/^[\w-]{1,24}$/.test(m.id) && m.id !== 'unknown', 'Bad member id'); return { id: m.id, name: text(m.name, 40), native: tidy(text(m.native, 40)) }; });
   };
 
   const api = {
@@ -50,36 +67,77 @@ export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, e
         sarvam.hear(wav, { language: code, timings: true, keyterms }),
         sarvam.hear(wav, { language: code, mode: 'verbatim', keyterms }).catch(() => ({ text: '' })),
       ]);
-      return { a: a.text, b: second.text, words: a.words };
+      return { a: tidy(a.text), b: tidy(second.text), words: a.words.map((w) => ({ ...w, text: tidy(w.text) })) };
     },
     async label(b) {
       const lang = langOf(b);
       need(Array.isArray(b.lines) && b.lines.length > 0 && b.lines.length <= 5, 'Bad lines');
-      const lines = b.lines.map((l) => { need(Number.isInteger(l.n), 'Bad line'); return { n: l.n, a: String(l.a ?? '').slice(0, 1500), b: String(l.b ?? '').slice(0, 1500) }; });
+      const lines = b.lines.map((l) => { need(Number.isInteger(l.n), 'Bad line'); return { n: l.n, a: tidy(l.a).slice(0, 1500), b: tidy(l.b).slice(0, 1500) }; });
       need(Number.isInteger(b.want), 'Bad line');
       return { slots: await readLines(sarvam, { lines, want: [b.want], roster: rosterOf(b), lang, code: b.lang }) };
     },
-    // She answers a question by voice.
+    // Somebody answers a question by voice. want: what kind of answer it was.
     async answer(b) {
-      const { code } = langOf(b);
-      need(Array.isArray(b.options) && b.options.length > 0 && b.options.length <= 5 && b.options.every((v) => Number.isInteger(v) && v >= 0), 'Bad options');
-      const heard = (await sarvam.hear(wavOf(b), { language: code })).text;
-      return heard ? { heard, ...await readAnswer(sarvam, { heard, options: b.options, question: text(b.question, 300), code: b.lang }) } : { heard: '', amount: null, said: [] };
+      const { code } = langOf(b); const want = b.want ?? 'amount'; const question = want === 'cash' || want === 'who' ? '' : text(b.question, 400);
+      need(['amount', 'cash', 'yesno', 'who', 'kind'].includes(want), 'Bad question');
+      if (want === 'amount') need(Array.isArray(b.options) && b.options.length > 0 && b.options.length <= 5 && b.options.every((v) => Number.isInteger(v) && v >= 0), 'Bad options');
+      const roster = want === 'who' ? rosterOf(b) : null; const wav = wavOf(b);
+      const listen = (mode) => sarvam.hear(wav, { language: code, mode, keyterms: roster ? roster.map((m) => m.native) : [] }).then((r) => tidy(r.text));
+      if (want === 'cash') {
+        // Heard twice, like a payment. If the two differ she is asked about both.
+        const [a, second] = await Promise.all([listen('transcribe'), listen('verbatim').catch(() => '')]);
+        const biggest = (t) => Math.max(0, ...findAmounts(t, b.lang).map((x) => x.value));
+        const all = [...new Set([biggest(a), biggest(second)].filter(Boolean))];
+        return { heard: a || second, amounts: all };
+      }
+      const heard = await listen('transcribe');
+      if (!heard) return { heard: '', amount: null, said: [] };
+      if (want === 'yesno') return { heard, yes: await readYesNo(sarvam, { heard, question }), amounts: findAmounts(heard, b.lang).map((x) => x.value) };
+      if (want === 'who') return { heard, member: await readWho(sarvam, { heard, roster, code: b.lang }) };
+      if (want === 'kind') return { heard, kind: await readKind(sarvam, { heard, question, code: b.lang }) };
+      return { heard, ...await readAnswer(sarvam, { heard, options: b.options, question, code: b.lang }) };
     },
     // She asks about the book by voice.
     async ask(b) {
       const lang = langOf(b); const roster = rosterOf(b);
-      const heard = (await sarvam.hear(wavOf(b), { language: lang.code, keyterms: roster.map((m) => m.native) })).text;
+      const heard = tidy((await sarvam.hear(wavOf(b), { language: lang.code, keyterms: roster.map((m) => m.native) })).text);
       return heard ? { heard, ...await readQuestion(sarvam, { heard, roster, lang }) } : { heard: '', member: null, facts: [] };
     },
     async speak(b) {
       const { code } = langOf(b); const words = text(b.text, 600); const id = `${b.lang} ${words}`;
       if (!spoken.has(id)) {
-        const audio = await sarvam.speak(words, { language: code, voice: env[`TTS_VOICE_${b.lang.toUpperCase()}`] || VOICE[b.lang], model: 'bulbul:v3', pace: 0.9 });
+        let audio;
+        const voices = voicesFor(b.lang, env).filter((v) => !refused.has(v.voice));
+        for (const [i, v] of voices.entries()) {
+          try { audio = await sarvam.speak(words, { language: code, ...v, pace: 0.95 }); break; } catch (e) {
+            if (i === voices.length - 1 || ![400, 404, 422].includes(e.status)) throw e;
+            refused.add(v.voice); console.error(`Voice ${v.voice} was refused, so another is used: ${e.message}`);
+          }
+        }
         if (spoken.size >= 200) spoken.delete(spoken.keys().next().value);
         spoken.set(id, audio);
       }
       return { audio: spoken.get(id) };
+    },
+    // Names typed in Latin letters, written in the scripts they are needed in.
+    async spell(b) {
+      need(Array.isArray(b.names) && b.names.length > 0 && b.names.length <= 25, 'Bad names');
+      const jobs = b.names.map((x) => { need(Object.hasOwn(LANGS, x.lang), 'Unknown language'); return { name: text(x.name, 40), lang: x.lang }; });
+      const out = []; const queue = jobs.map((j, i) => [i, j]);
+      await Promise.all([1, 2, 3].map(async () => {
+        for (let q; (q = queue.shift());) {
+          const [i, { name, lang }] = q;
+          const s = lang === 'en' ? name : tidy(await sarvam.spell(name, { to: LANGS[lang].code })); out[i] = inScript(s, lang) ? s.slice(0, 40) : '';
+        }
+      }));
+      return { names: out };
+    },
+    async minutes(b) {
+      const lang = langOf(b);
+      need(Array.isArray(b.lines) && b.lines.length > 0 && b.lines.length <= 400, 'Bad lines');
+      const lines = b.lines.map((l) => tidy(String(l ?? '')).slice(0, 1500)).filter(Boolean); need(lines.length, 'Nothing was heard');
+      need(lines.join('').length <= 60_000, 'That meeting is too long for one set of minutes');
+      return { points: await writeMinutes(sarvam, { lines, roster: rosterOf(b), lang, code: b.lang }) };
     },
   };
 

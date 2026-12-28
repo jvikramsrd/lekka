@@ -1,11 +1,12 @@
 // Recording a long meeting, and playing back single moments of it.
 import { RATE, cutAt, toWav } from './segment.js';
+import { turnTaker } from './turn.js';
 
 export function toBase64(bytes) {
   let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(s);
 }
-const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+export const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // Any audio file, as 16 kHz mono samples.
 export async function decode(buffer) {
@@ -38,6 +39,26 @@ export async function shortAnswer() {
     await l.stop(); const n = pieces.reduce((s, p) => s + p.length, 0); const all = new Float32Array(n); let at = 0;
     pieces.forEach((p) => { all.set(p, at); at += p.length; });
     return n > RATE * 0.4 ? toWav(all.subarray(0, RATE * 25)) : null;
+  };
+}
+
+// Keeps the microphone open for a whole conversation, and listens only when asked to.
+// Echo cancelling is on, because Lekka's own voice comes out of the same phone.
+export async function openEar() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const ctx = new AudioContext({ sampleRate: RATE }); let end = null; let push = null;
+  try { await ctx.audioWorklet.addModule('/js/tap.js'); } catch (e) { stream.getTracks().forEach((t) => t.stop()); ctx.close(); throw e; }
+  const node = new AudioWorkletNode(ctx, 'tap'); ctx.createMediaStreamSource(stream).connect(node);
+  node.port.onmessage = ({ data }) => push?.(data);
+  return {
+    // What was said, or null if nobody spoke or the listening was cut short.
+    hear: (onlevel) => new Promise((done) => {
+      const pieces = []; const turn = turnTaker(); let begun = false;
+      end = (keep) => { push = null; end = null; if (!keep || !pieces.length) return done(null); const all = new Float32Array(pieces.length * pieces[0].length); pieces.forEach((p, i) => all.set(p, i * p.length)); done(toWav(all)); };
+      push = (piece) => { pieces.push(piece); const t = turn(piece); begun = t.begun; onlevel(t.level, begun); if (t.state === 'done') end(true); else if (t.state === 'nothing') end(false); };
+    }),
+    finish: () => end?.(true), cancel: () => end?.(false),
+    close() { end?.(false); stream.getTracks().forEach((t) => t.stop()); node.port.onmessage = null; ctx.close().catch(() => {}); },
   };
 }
 

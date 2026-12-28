@@ -13,7 +13,10 @@
 4. The cash count can only catch wrong amounts. A wrong name leaves the total the same, so names and columns are checked separately, and each member hears her own line read back.
 
 ## Parts
-- `public/js/numbers.js`: how amounts sound in Telugu and Hindi, so 120 and 20 are close and 120 and 700 are not.
+- `public/js/langs.js`: what each of the 11 languages calls payments, and every way it says an amount.
+- `public/js/phrases.js`: everything Lekka says aloud. No model writes a spoken line, so it cannot say a wrong amount by itself.
+- `public/js/turn.js`: tells when somebody has finished speaking.
+- `public/js/numbers.js`: how amounts sound, so 120 and 20 are close and 120 and 700 are not.
 - `public/js/balance.js`: the exact chance of every possible amount, given the counted cash, and the question worth asking next.
 - `public/js/segment.js`: cuts a long recording at pauses into pieces Saaras can take.
 - `public/js/amounts.js`: finds the amounts in what was heard. No model does this, because 105B sometimes invented one.
@@ -31,3 +34,10 @@ Most failures were lost names and lost turns, not misheard numbers. Tried on mee
 - **Names and payment words as `keyterms`:** kept. Fewer names and amounts missed, and no more invented.
 - **Shorter pieces (3.5 to 8 seconds):** dropped. Missed 34 amounts instead of 11.
 - **Amounts found only in the second hearing:** dropped. Rare (11 in 48 meetings), and only 5 were real.
+
+## Talking it through (28 Dec 2026)
+A group's hands are full of cash and passbooks, and many members cannot read the screen. So the end of the meeting can be done entirely by voice.
+- **Fixed sentences, not a chatbot.** Each line is written in advance in each language and only the name and amount change. A free-talking model could say a figure that is not in the book.
+- **It says things back.** The cash total and a repeated line are read back, and nothing is written until she agrees.
+- **Two tries, then tap.** After two answers it cannot understand, it says so and leaves the buttons. It does not keep a room of people waiting.
+- **Taps and speech at once.** A tap during the conversation settles the question and Lekka moves on.

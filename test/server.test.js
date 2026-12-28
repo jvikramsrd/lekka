@@ -62,3 +62,30 @@ test('the daily limit stops spending', async () => {
   await post('speak', { lang: 'te', text: 'ఒకటి' }, u); const r = await post('speak', { lang: 'te', text: 'రెండు' }, u);
   assert.equal(r.status, 503); assert.match(r.body.error, /budget/); s.close(); s.closeAllConnections();
 });
+
+// ---- Answers by voice, other languages, and voices ----------------------------
+const shaped = (reply) => new Promise((ready) => {
+  const calls = []; const s = http.createServer(async (req, res) => { const parts = []; for await (const p of req) parts.push(p); const raw = Buffer.concat(parts); calls.push({ path: req.url, raw: raw.toString(), json: (() => { try { return JSON.parse(raw); } catch { return null; } })() }); const [status, out] = reply(calls.at(-1)); res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); });
+  s.listen(0, '127.0.0.1', async () => { const a = createApp({ key: 'k', base: `http://127.0.0.1:${s.address().port}`, backoff: 1 }); const at = await up(a); ready({ at, calls, close() { for (const x of [s, a]) { x.close(); x.closeAllConnections(); } } }); });
+});
+test('cash is heard twice, and both totals come back when they differ', async () => {
+  const f = await shaped((c) => [200, { transcript: c.raw.includes('verbatim') ? 'ஆயிரத்து தொள்ளாயிரத்து இருபது ரூபாய்' : '1,120 ரூபாய்' }]);
+  assert.deepEqual((await post('answer', { lang: 'ta', audio, want: 'cash' }, f.at)).body.amounts, [1120, 1920]); f.close();
+});
+test('a yes, a name and a purpose are understood, and an unsure one is asked again', async () => {
+  let chance = 0.9; let transcript = 'ಹೌದು'; const f = await shaped((c) => (c.path === '/speech-to-text' ? [200, { transcript }] : [200, { answers: Object.fromEntries(Object.keys(c.json.questions).map((k) => [k, { probabilities: { yes: chance, no: 1 - chance } }])) }]));
+  const ask = async (more) => (await post('answer', { lang: 'kn', audio, question: 'ಸರಿಯೇ?', ...more }, f.at)).body;
+  assert.equal((await ask({ want: 'yesno' })).yes, true); chance = 0.55; assert.equal((await ask({ want: 'yesno' })).yes, null);
+  transcript = 'ಅದು ಪದ್ಮಾಳದ್ದು'; const n = f.calls.length;
+  assert.equal((await ask({ want: 'who', roster: [{ id: 'padma', name: 'Padma', native: 'ಪದ್ಮಾ' }, { id: 'saroja', name: 'Saroja', native: 'ಸರೋಜಾ' }] })).member, 'padma'); assert.equal(f.calls.length, n + 1, 'a plain name needs no model');
+  transcript = 'ಬಡ್ಡಿ'; assert.equal((await ask({ want: 'kind' })).kind, 'interest'); assert.equal((await post('answer', { lang: 'kn', audio, want: 'x', question: 'q' }, f.at)).status, 400); f.close();
+});
+test('a refused voice is replaced once, and Lekka keeps talking', async () => {
+  const f = await shaped((c) => (c.json.model === 'bulbul:v4-flash' ? [400, { error: { message: 'no such speaker' } }] : [200, { audios: ['QUJD'] }]));
+  assert.equal((await post('speak', { lang: 'te', text: 'ఒకటి' }, f.at)).body.audio, 'QUJD'); assert.equal((await post('speak', { lang: 'te', text: 'రెండు' }, f.at)).body.audio, 'QUJD');
+  assert.deepEqual(f.calls.map((c) => c.json.speaker), ['kavitha_te_conversation', 'ishita', 'ishita']); f.close();
+});
+test('names come back only in the script asked for', async () => {
+  const f = await shaped((c) => [200, { transliterated_text: c.json.input === 'Padma' ? 'பத்மா' : c.json.input }]);
+  assert.deepEqual((await post('spell', { names: [{ name: 'Padma', lang: 'ta' }, { name: 'Saroja', lang: 'ta' }, { name: 'Lakshmi', lang: 'en' }] }, f.at)).body.names, ['பத்மா', '', 'Lakshmi']); f.close();
+});

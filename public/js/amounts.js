@@ -1,5 +1,7 @@
 // Finds every amount in what was heard, as digits or as spoken words. This is code
 // and not a language model, so an amount can be misheard but never made up.
+import { LANGS, numberTable, tidy } from './langs.js';
+
 const TE = {
   'ఒకటి': 1, 'రెండు': 2, 'మూడు': 3, 'నాలుగు': 4, 'ఐదు': 5, 'అయిదు': 5, 'ఆరు': 6, 'ఏడు': 7, 'ఎనిమిది': 8, 'తొమ్మిది': 9, 'పది': 10,
   'పదకొండు': 11, 'పన్నెండు': 12, 'పదమూడు': 13, 'పద్నాలుగు': 14, 'పదిహేను': 15, 'పదహారు': 16, 'పదిహేడు': 17, 'పద్దెనిమిది': 18, 'పంతొమ్మిది': 19,
@@ -42,6 +44,7 @@ function nearWord(w, lang) {
 const CRORE = 10_000_000;
 const TOKEN = /\d[\d,]*(?:\.\d+)?|[\p{L}\p{M}]+/gu;
 export function findAmounts(text, lang) {
+  if (lang !== 'te' && lang !== 'hi') return findListed(text, lang);
   const out = []; let cur = null;
   const close = () => { if (cur) { const v = cur.total + cur.part; if (v >= 5 && v < CRORE && Number.isInteger(v)) out.push({ value: v, from: cur.from, to: cur.to }); } cur = null; };
   for (const m of text.normalize('NFC').matchAll(TOKEN)) {
@@ -74,6 +77,74 @@ export function findAmounts(text, lang) {
     cur = w.n === 100 ? { total: 100, part: 0, from: at, to: end } : { total: 0, part: w.n, from: at, to: end };
   }
   close();
+  return out;
+}
+
+// ---- The other languages -----------------------------------------------------
+// Numbers are written joined or apart, and vowels change where two words meet:
+// "നൂറ്റി ഇരുപത്" and "നൂറ്റിയിരുപത്" are both 120. So spaces and those changes are taken
+// out of the transcript and the table alike before they are compared.
+const VOWELS = { 0x05: '', 0x06: 0x3e, 0x07: 0x3f, 0x08: 0x40, 0x09: 0x41, 0x0a: 0x42, 0x0e: 0x46, 0x0f: 0x47, 0x10: 0x48, 0x12: 0x4a, 0x13: 0x4b, 0x14: 0x4c };
+const SAME = [[/ঊ/g, 'উ'], [/ੱ/g, ''], [/ળ/g, 'લ'], [/[ൻ]/g, 'ന്'], [/[ൺ]/g, 'ണ്'], [/ന്പ/g, 'മ്പ'], [/ऱ/g, 'र'], [/ঁ/g, ''], [/ଁ/g, ''], [/ँ/g, '']];
+const JOINS = new Set(['ta', 'kn', 'ml']);
+function bare(s, lang) {
+  let t = tidy(s).toLowerCase().replace(/[\s-]/g, '').normalize('NFD').replace(/[\u093c\u09bc\u0a3c\u0abc\u0b3c]/g, '').normalize('NFC');
+  for (const [from, to] of SAME) t = t.replace(from, to);
+  if (!JOINS.has(lang)) return t;
+  t = [...t].map((c, i) => { const code = c.codePointAt(0); const v = VOWELS[code & 0x7f]; return i && code > 0xb80 && v != null && (code & 0x7f) < 0x15 ? (v === '' ? '' : String.fromCodePoint((code & ~0x7f) | v)) : c; }).join('');
+  return lang === 'ml' ? t.replace(/യ/g, '').replace(/[്ു]$/, '') : lang === 'ta' ? t.replace(/(?<=ி)ய/g, '') : t;
+}
+const listed = new Map();
+function listOf(lang) {
+  if (!listed.has(lang)) {
+    const small = new Map(); const thousands = new Map(); const before = new Map(); const t = numberTable(lang);
+    const tail = new Map(); // 1 to 999 as they are written straight after a thousand, with no space
+    const put = (map, words, v) => { const k = bare(words, lang); if (k && !map.has(k)) map.set(k, v); };
+    t.small.forEach((ws, n) => ws.forEach((w) => { put(small, w, n); if (JOINS.has(lang)) { const k = bare(`x${w}`, lang).slice(1); if (!tail.has(k)) tail.set(k, n); } }));
+    t.halves.forEach(([v, w]) => put(v < 1000 ? small : thousands, w, v));
+    t.thousands.forEach((f, k) => { f.alone.forEach((w) => put(thousands, w, k * 1000)); f.before.forEach((w) => put(before, w, k * 1000)); });
+    const unit = (words) => new Set(words.map((w) => bare(w, lang)));
+    listed.set(lang, { small, tail, thousands, before, longest: 7, hundred: unit({ ta: ['நூறு'], kn: ['ನೂರು'], ml: ['നൂറ്'], mr: ['शे'], bn: ['শো', 'শ'], gu: ['સો'], pa: ['ਸੌ'], od: ['ଶହ', 'ଶହେ'], en: ['hundred'] }[lang]), thousand: unit([...t.thousands[1].alone, ...t.thousands[1].before, ...(lang === 'en' ? ['thousand'] : [])]) });
+  }
+  return listed.get(lang);
+}
+const dueFor = (lang) => new RegExp(`(?:${Object.values(LANGS[lang].words).map((r) => r.source).join('|')})[\\p{L}\\p{M}]*[\\s,:-]*$`, 'iu');
+
+function findListed(text, lang) {
+  const { small, tail, thousands, before, longest, hundred, thousand } = listOf(lang); const { rupee } = LANGS[lang]; const due = dueFor(lang);
+  const tokens = [...text.matchAll(TOKEN)].map((m) => ({ t: m[0], from: m.index, to: m.index + m[0].length }));
+  // Words of one amount stand next to each other, with only a space or hyphen between.
+  const near = (i) => i + 1 < tokens.length && /^[\s-]+$/.test(text.slice(tokens[i].to, tokens[i + 1].from)) && !/^\d/.test(tokens[i + 1].t);
+  const longestIn = (map, i) => {
+    let hit = null; let run = '';
+    for (let j = i; j < tokens.length && j < i + longest; j++) { run += ` ${tokens[j].t}`; const v = map.get(bare(run, lang)); if (v != null) hit = { v, end: j }; if (!near(j)) break; }
+    return hit;
+  };
+  // "ആയിരത്തിയഞ്ഞൂറ്" is 1500 in a single word.
+  const oneWord = (i) => { const w = bare(tokens[i].t, lang); for (let c = w.length - 2; c > 3; c--) { const k = before.get(w.slice(0, c)); const r = k && tail.get(w.slice(c)); if (r) return { v: k + r, end: i }; } return null; };
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    let v = 0; let end = -1; const digits = /^\d/.test(tokens[i].t);
+    if (digits) {
+      v = Number(tokens[i].t.replaceAll(',', '')); end = i;
+      const next = v < 100 && near(i) ? bare(tokens[i + 1].t, lang) : null;
+      if (next && (hundred.has(next) || thousand.has(next))) {
+        v *= hundred.has(next) ? 100 : 1000; end = i + 1;
+        const rest = v >= 1000 && near(end) ? longestIn(small, end + 1) : null; if (rest) { v += rest.v; end = rest.end; }
+      }
+    } else {
+      const head = longestIn(before, i); const rest = head && near(head.end) ? longestIn(small, head.end + 1) : null;
+      const whole = longestIn(thousands, i); const alone = longestIn(small, i) ?? (tail.size ? oneWord(i) : null);
+      if (rest) { v = head.v + rest.v; end = rest.end; } else for (const x of [whole, alone]) if (x && x.end > end) { v = x.v; end = x.end; }
+    }
+    if (end < 0) continue;
+    const from = tokens[i].from; const { to } = tokens[end];
+    // Small number words are also ordinary words ("ஆறு" is six and river), so they
+    // count only next to a payment word or the word for rupees.
+    const money = digits || v >= 20 || due.test(text.slice(0, from)) || (end + 1 < tokens.length && rupee.test(tokens[end + 1].t));
+    if (money && v >= 5 && v < CRORE && Number.isInteger(v)) out.push({ value: v, from, to });
+    i = end;
+  }
   return out;
 }
 

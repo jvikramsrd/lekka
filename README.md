@@ -2,11 +2,13 @@
 
 **The cash box knows somebody's amount is wrong. Lekka works out whose.**
 
-Lekka listens to a women's savings group's meeting and writes the account book. When the counted cash does not match, it finds the amount it most likely misheard and asks that one member one question.
+Lekka listens to a women's savings group's meeting and writes the account book. When the counted cash does not match, it finds the amount it most likely misheard and asks that one member one question, aloud, in her language.
 
-![₹100 too much in the box. Lekka asks Padma whether her interest was 20 or 120](docs/front.jpg)
+![₹100 too much in the box. Lekka asks Padma aloud, in Telugu, whether her interest was 20 or 120](docs/front.jpg)
 
 Built for the Sarvam Year-End Hackathon, track: Save More Money.
+
+**Try it in a minute:** press *Try it with your own voice*, pick one of 11 languages, and read three lines aloud. Then tell Lekka the box has ₹100 more than it should, and hear what it asks.
 
 ## Why
 
@@ -19,14 +21,24 @@ Speech recognition alone does not fix this. In a noisy room it hears "noota irav
 1. Put a phone in the middle and hold the meeting as usual. Nobody dictates.
 2. Lekka fills in the group's own collection sheet: savings, instalments, interest, fines and loans.
 3. If a name or a payment was lost in the noise, Lekka asks whose it was, or asks the member to say her line again close to the phone.
-4. Someone counts the cash and types the total. If it doesn't match, Lekka shades the amounts in doubt, plays the moment it was said, and asks: *"Padma, was your interest ₹20 or ₹120?"* She can tap or answer by voice.
-5. Corrections are struck through in red, as in a paper book. Each member can hear her own line read aloud, so she need not be able to read it.
+4. Press *Talk it through* and put the phone down. Lekka asks for the cash total, says it back, and if it doesn't match shades the amounts in doubt and asks: *"Padma, was your interest 20 rupees or 120?"* It knows when she has finished speaking, so nobody presses anything. Every step can also be tapped.
+5. Corrections are struck through in red, as in a paper book.
+6. Each member can hear her own line read aloud, so she need not be able to read it. If she speaks another language than the group, she hears it in hers. The same line can be sent to her as a voice message.
+7. Lekka writes the minutes in the group's language and in English, ready to print and sign. Closed meetings stay in a passbook, for the group or for one member.
 
 **No amount changes unless a person agrees.** If no misheard amount explains the gap, or six answers have not settled it, Lekka says so and asks for a recount. It never forces the book to balance.
 
+## Languages
+
+Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia and English: every language that Saaras hears and Bulbul speaks.
+
+A new language is more than a translation here, because Lekka has to know how its numbers *sound*. In Telugu, Tamil and Malayalam 20 and 60 differ by one sound. In Kannada it is 20 and 70. Hindi, Marathi, Bengali, Gujarati, Punjabi and Odia also have words for "one and a half hundred". `public/js/langs.js` builds every way of saying each amount, written joined or apart, and the tests read all of them back.
+
+**Only Telugu has been measured on whole meetings.** `npm run voices` makes Bulbul say sample lines in each language, has Saaras write them down, and counts how many names and amounts survive.
+
 ## How it finds the wrong amount
 
-- **How amounts sound** (`public/js/numbers.js`). Every amount is spelt the way it is said in Telugu or Hindi, and compared by sounds and lost words. 120 is close to 20, and 60 is close to 20 (aravai, iravai). 750 is close to neither.
+- **How amounts sound** (`public/js/numbers.js`). Every amount is spelt the way it is said in the group's language, and compared by sounds and lost words. 120 is close to 20, and in Telugu 60 is close to 20 (aravai, iravai). 750 is close to neither.
 - **What the cash proves** (`public/js/balance.js`). For each line there is a list of amounts it could really have been, each with a chance. Opening cash plus all the true amounts must equal the count. The solver works out exactly how likely every amount is, given that. No model is involved, and the tests check it against trying every combination.
 - **What to ask** (`nextQuestion`). It asks about the line with the most doubt left, because that answer settles the most.
 
@@ -37,11 +49,12 @@ The cash cannot show a wrong *name*, since the total stays the same. So names an
 | Model | Job |
 |---|---|
 | Saaras v4 | Hears every piece twice, listening out for the members' names and payment words: `transcribe` writes digits, `verbatim` writes the spoken words. When they differ, both amounts are kept as possibilities. Word times let you replay the exact moment |
-| Sarvam Prism | Whose money it was and what kind, with a chance for each. Also matches a spoken answer to the amounts offered |
-| Sarvam 105B | Understands a member's own question, such as "how much does Padma still owe?". The figures are then read from the book |
-| Bulbul v3 | Asks the question aloud and reads each member's line to her |
+| Sarvam Prism | Whose money it was and what kind, with a chance for each. Also understands spoken answers: which amount, whose it was, and whether she agrees. Below 70% it counts as no answer, and Lekka asks again |
+| Sarvam 105B | Understands a member's own question, such as "how much does Padma still owe?", and writes the minutes. The figures come from the book |
+| Bulbul v4 Flash and v3 | Lekka's voice. v4 Flash where it has a voice made for conversation, v3 in the other languages |
+| Transliteration | Names typed in English are written in the group's script, and in a member's own |
 
-No language model writes a number or adds one up. Code finds the amounts in the transcript, so one can be misheard but never made up.
+No language model writes a number or adds one up. Code finds the amounts in the transcript, so one can be misheard but never made up. Amounts are taken out of the transcript before 105B sees it for the minutes, and any point it writes with a number in it is thrown away.
 
 ## How well it works
 
@@ -78,26 +91,29 @@ cp .env.example .env     # paste your key from https://indus.sarvam.ai
 npm run dev              # http://localhost:3000
 npm test
 npm run eval -- 6 11,12,13    # noise level, meeting numbers. Uses credits
+npm run voices           # checks every language with real voices. Uses credits
 npm run sample           # makes the sample meeting again. Needs ffmpeg
 ```
 
-Without a key the sample meeting still works. To deploy, use the `Dockerfile` or `render.yaml` and set `SARVAM_API_KEY`. Phones only allow the microphone on `https`.
+Without a key the sample meeting still works. [Deploy it on Render](https://render.com/deploy?repo=https://github.com/jvikramsrd/lekka) and paste your key when asked, or use the `Dockerfile`. Phones only allow the microphone on `https`.
 
 ## Privacy
 
 - The book stays in the browser. The server stores nothing.
 - The meeting's sound passes through the server to Sarvam to be written down, and is never saved to disk. It stays in the page until you close it.
+- The microphone is on during the meeting, and in a conversation only while it says it is your turn.
 - Everyone in the room is recorded, so ask them first.
 
 ## Limits
 
 - Two mistakes that cancel out leave the total right, and the cash cannot see them. Nor can it see a wrong name that both name checks agree on. That is why each member should hear her line.
-- Members' names must be typed in Telugu or Hindi script once, when the group is set up.
-- Hindi works in small checks but has not been measured on whole meetings.
+- The book lives in one browser on one phone. If the phone is lost, so is the book, so download the spreadsheet after each meeting.
+- Lekka hears the end of an answer by loudness. In a very loud room, press *I have finished* or tap.
+- Hindi works in small checks. It and the nine newer languages have not been measured on whole meetings.
 - The sample meeting's transcript was made before Saaras was given the names, so it shows the mistakes of that version.
-- The Telugu and Hindi that Lekka speaks (`public/js/phrases.js`) still needs a native speaker's review.
+- What Lekka says (`public/js/phrases.js`) still needs a native speaker's review in every language.
 - [Koottam](https://devpost.com/software/koottam) also keeps a savings group's book by voice, with each entry dictated and confirmed. It is the safer choice when a secretary is happy to dictate.
 
 ## Licences
 
-Code: MIT. Fonts: Anek Telugu and Tiro Devanagari, both under the SIL Open Font License.
+Code: MIT. Fonts: the Anek family and Tiro Devanagari, under the SIL Open Font License. Number words: [indic-numtowords](https://github.com/AI4Bharat/indic-numtowords) by AI4Bharat (MIT) and [indic-num2words](https://github.com/sutariyaraj/indic-num2words) (Apache 2.0).

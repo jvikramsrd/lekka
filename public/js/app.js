@@ -1,8 +1,10 @@
-import { decode, hush, listen, playPart, playSamples, playSpeech, shortAnswer, toBase64 } from './audio.js';
+import { decode, fromBase64, hush, listen, openEar, playPart, playSamples, playSpeech, shortAnswer, toBase64 } from './audio.js';
 import { KINDS, bookTotal, nextQuestion, valueOf } from './balance.js';
 import { createBook, decide, entriesOf, forSolver, rows, silent, tellLine, unsure } from './book.js';
-import { spoken } from './numbers.js';
-import { HEAD, SAY } from './phrases.js';
+import { example } from './examples.js';
+import { LANGS, inScript, tidy } from './langs.js';
+import { roman, spoken } from './numbers.js';
+import { HEAD, LABEL, SAY } from './phrases.js';
 import { split, toWav } from './segment.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,10 +29,13 @@ const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(`lekk
 const blankGroup = { lang: 'te', opening: 0, roster: [] };
 const S = {
   live: false, group: store.get('group') ?? blankGroup, sample: null, preview: blankGroup, book: null, lines: [], audio: new Map(),
-  stage: 'start', time: 0, busy: 0, failed: [], ask: null, solved: null, fresh: null, note: '', skipNames: new Set(),
+  stage: 'start', time: 0, busy: 0, failed: [], ask: null, solved: null, fresh: null, note: '', skipNames: new Set(), trial: null,
 };
-let rec = null; let tape = null;
+let rec = null; let tape = null; let talk = null;
 
+// A button in the group's language, with the English under it.
+const lang = () => (S.book ?? (S.group.roster.length ? S.group : S.preview)).lang;
+const both = (key, english) => { const own = LABEL[lang()]?.[key]; return own ? [h('span', { class: 'own', lang: lang() }, own), h('small', {}, english)] : english; };
 const nameOf = (id) => S.book.roster.find((m) => m.id === id);
 const say = (text) => { S.note = text; $('note').textContent = text; };
 async function api(name, data) {
@@ -40,12 +45,12 @@ async function api(name, data) {
   return b;
 }
 function keep() {
-  if (!S.sample && S.book) store.set('meeting', { book: S.book, lines: S.lines, stage: S.stage });
+  if (!S.sample && !S.trial && S.book) store.set('meeting', { book: S.book, lines: S.lines, stage: S.stage });
 }
 
 // ---- Hearing the meeting -----------------------------------------------------
-function begin(book, sample) {
-  hush(); Object.assign(S, { book, sample, lines: [], time: 0, failed: [], ask: null, solved: null, fresh: null, stage: 'meeting' });
+function begin(book, sample, trial = null) {
+  stopTalking(); hush(); Object.assign(S, { book, sample, trial, lines: [], time: 0, failed: [], ask: null, solved: null, fresh: null, stage: 'meeting' });
   S.audio.clear(); S.skipNames.clear();
 }
 
@@ -96,9 +101,9 @@ function labelReady() {
       .finally(() => { if (S.book !== book) return; S.busy--; keep(); if (S.stage === 'working' && !S.busy) next(); else render(); });
   });
 }
-async function record() {
-  if (!S.group.roster.length) return editGroup(record);
-  begin(createBook(S.group), null); S.busy = 0;
+async function record(trial) {
+  if (!trial?.lines && !S.group.roster.length) return editGroup(() => record());
+  begin(createBook(trial?.lines ? trial : S.group), null, trial?.lines ? trial : null); S.busy = 0;
   try {
     rec = await listen({ onpiece: addPiece, ontime: (t) => { if (Math.floor(t) !== Math.floor(S.time)) { S.time = t; renderStart(); } } });
     say('Listening. Put the phone in the middle of the group.');
@@ -125,7 +130,7 @@ function retry() {
 
 // ---- What to ask next --------------------------------------------------------
 function next() {
-  S.ask = null; S.solved = null;
+  S.ask = null; S.solved = null; if (talk) { talk.ear.cancel(); hush(); }
   if (S.failed.length) S.stage = 'failed';
   else {
     const entries = entriesOf(S.book); const name = unsure(entries).find((e) => !S.skipNames.has(e.id)); const quiet = silent(S.book, entries)[0];
@@ -155,12 +160,119 @@ function moment(e) {
   if (S.sample) return () => playPart(SAMPLE, line.start + from, line.start + to);
   const samples = S.audio.get(e.line); return samples ? () => playSamples(samples, from, to) : null;
 }
-async function speak(text) {
-  try { await playSpeech((await api('speak', { lang: S.book.lang, text })).audio); } catch (e) { say(e.message); }
+// Each member can be spoken to in her own language, if her name has been written in it.
+const voiceOf = (m) => (m?.lang && m.lang !== S.book.lang && m.spelt?.[m.lang] ? { lang: m.lang, name: m.spelt[m.lang] } : { lang: S.book.lang, name: m?.native ?? '' });
+async function speak(m, make) {
+  const v = voiceOf(m);
+  try { await playSpeech((await api('speak', { lang: v.lang, text: make(SAY[v.lang], v.name) })).audio); } catch (e) { say(e.message); }
 }
-function readOut(m) {
-  const p = SAY[S.book.lang]; const parts = m.entries.filter((e) => valueOf(e) > 0).map((e) => [e.kind, valueOf(e)]);
-  return speak([p.today(m.native, parts), p.saved(m.savedNow), p.owes(m.owesNow), p.right].join(' '));
+const herLine = (m) => (p, name) => [p.today(name, m.entries.filter((e) => valueOf(e) > 0).map((e) => [e.kind, valueOf(e)])), p.saved(m.savedNow), p.owes(m.owesNow)].join(' ');
+const readOut = (m) => speak(m, (p, name) => `${herLine(m)(p, name)} ${p.right}`);
+
+// ---- Talking it through -------------------------------------------------------
+// Lekka finishes the book aloud: it asks, waits for the answer, says it back and goes
+// on. Every step can also be tapped, and a tap moves the conversation along.
+const turnId = () => `${S.stage} ${S.ask?.id ?? S.ask?.member ?? ''}`;
+function stopTalking() { const t = talk; if (!t) return; talk = null; t.ear.close(); hush(); }
+async function tell(me, m, make) {
+  const v = voiceOf(m); const text = make(SAY[v.lang], v.name);
+  me.log.push({ lang: v.lang, text, english: v.lang === 'en' ? '' : make(SAY.en, m?.name ?? '') }); me.phase = 'speaking'; renderSide();
+  const { audio } = await api('speak', { lang: v.lang, text }); if (talk === me) await playSpeech(audio);
+}
+async function hearReply(me, m) {
+  me.phase = 'listening'; renderSide();
+  const wav = await me.ear.hear((level) => { const bar = document.querySelector('.level i'); if (bar) bar.style.transform = `scaleX(${Math.min(1, level * 9).toFixed(3)})`; });
+  if (wav && talk === me) { me.phase = 'thinking'; renderSide(); }
+  return wav && { audio: toBase64(wav), lang: voiceOf(m).lang };
+}
+async function reply(me, m, body) {
+  const heard = await hearReply(me, m); if (!heard) return null;
+  const r = await api('answer', { ...heard, ...body }); if (r.heard) me.log.push({ hers: true, lang: heard.lang, text: r.heard }); return r;
+}
+// Asks until there is an answer, twice at most. After that the answer has to be tapped.
+async function untilAnswered(me, m, alive, make, body, use) {
+  for (let i = 0; i < 2 && alive(); i++) {
+    await tell(me, m, i ? (p) => p.sorry : make); if (!alive()) return true;
+    const r = await reply(me, m, { ...body, question: make(SAY[voiceOf(m).lang], voiceOf(m).name) }); if (!alive()) return true;
+    if (r && await use(r)) return true;
+  }
+  if (alive()) await tell(me, m, (p) => p.tap);
+  return !alive();
+}
+const agrees = async (me, m, alive, make) => {
+  for (let i = 0; i < 2 && alive(); i++) {
+    await tell(me, m, i ? (p) => p.sorry : make); if (!alive()) return {};
+    const r = await reply(me, m, { want: 'yesno', question: make(SAY[voiceOf(m).lang], voiceOf(m).name) }); if (r && r.yes != null) return r;
+  }
+  return {};
+};
+const shortRoster = () => S.book.roster.map(({ id, name, native }) => ({ id, name, native }));
+const TURNS = {
+  async names(me, alive) {
+    const e = S.ask; const play = moment(e); if (play) { me.phase = 'speaking'; renderSide(); await play(); if (!alive()) return true; }
+    return e.kindSure
+      ? untilAnswered(me, null, alive, (p) => p.whose(e.kind, e.heard), { want: 'who', roster: shortRoster() }, async (r) => { if (!r.member) return false; settle(e.id, { member: r.member }); await tell(me, nameOf(r.member), (p, n) => p.noted[0](n)); return true; })
+      : untilAnswered(me, null, alive, (p) => p.which(e.heard), { want: 'kind' }, async (r) => { if (!KINDS[r.kind] && r.kind !== 'none') return false; settle(e.id, { kind: r.kind }); return true; });
+  },
+  async again(me, alive) {
+    const m = nameOf(S.ask.member);
+    for (let i = 0; i < 2 && alive(); i++) {
+      await tell(me, m, i ? (p) => p.sorry : (p, n) => p.again(n)); if (!alive()) return true;
+      const heard = await hearReply(me, m); if (!alive()) return true; if (!heard) continue;
+      const said = await lineFrom(heard.audio, heard.lang, m); if (!alive()) return true;
+      if (said.heard) me.log.push({ hers: true, lang: heard.lang, text: said.heard });
+      const list = Object.keys(KINDS).filter((k) => said[k]).map((k) => [k, said[k]]); if (!list.length) continue;
+      const { yes } = await agrees(me, m, alive, (p, n) => `${p.today(n, list)} ${p.right}`); if (!alive()) return true;
+      if (yes) { tellLine(S.book, m.id, Object.fromEntries(['saving', ...(m.owes > 0 ? ['repayment', 'interest'] : [])].map((k) => [k, said[k] ?? 0]).concat(list))); next(); await tell(me, m, (p, n) => p.noted[0](n)); return true; }
+    }
+    if (alive()) await tell(me, m, (p) => p.tap); return !alive();
+  },
+  async count(me, alive) {
+    return untilAnswered(me, null, alive, (p) => (me.recounted ? p.recount : p.count), { want: 'cash' }, async (r) => {
+      const maybe = [...(r.amounts ?? [])]; const tried = new Set();
+      while (maybe.length && tried.size < 4) {
+        const v = maybe.shift(); if (tried.has(v)) continue; tried.add(v);
+        const a = await agrees(me, null, alive, (p) => p.counted(v)); if (!alive()) return true;
+        if (a.yes) { S.book.counted = v; next(); return true; }
+        maybe.unshift(...(a.amounts ?? []).filter((x) => x >= 50));
+      }
+      return false;
+    });
+  },
+  async ask(me, alive) {
+    const e = S.ask; const m = nameOf(e.member); const { offer } = choices(e); const gap = S.book.counted - bookTotal(S.book.opening, entriesOf(S.book));
+    if (gap && me.gap !== S.book.counted) { me.gap = S.book.counted; await tell(me, null, (p) => p.gap(Math.abs(gap), gap > 0)); if (!alive()) return true; }
+    const make = (p, n) => (e.missing ? p.paid(n, e.kind) : p.ask(n, e.kind, offer.filter(Boolean)));
+    const settled = async (v) => { settle(e.id, { amount: v }); await tell(me, m, (p, n) => p.noted[v === e.heard ? 0 : 1](n)); return true; };
+    if (e.missing) {
+      return untilAnswered(me, m, alive, make, { want: 'yesno' }, async (r) => { const v = r.yes ? (r.amounts?.[0] ?? offer.find(Boolean)) : r.yes === false ? 0 : null; return v == null ? false : settled(v); });
+    }
+    return untilAnswered(me, m, alive, make, { want: 'amount', options: offer }, async (r) => (r.amount == null ? false : settled(r.amount)));
+  },
+  async recount(me) {
+    if (me.recounted) { await tell(me, null, (p) => p.recount); return false; }
+    me.recounted = true; S.book.counted = null; S.book.asked = 0; next(); return true;
+  },
+  async done(me) { await tell(me, null, (p) => p.match); return false; },
+};
+// On a phone the panel is below the cover, so bring it up.
+const toPanel = () => { if (matchMedia('(max-width: 72rem)').matches) $('side').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+async function talkThrough() {
+  if (talk) return; hush();
+  let ear; try { ear = await openEar(); } catch { return say('Lekka needs the microphone. Allow it in the browser, then try again.'); }
+  const me = { ear, log: [], phase: 'speaking' }; talk = me; say(''); render(); toPanel();
+  try {
+    while (talk === me && TURNS[S.stage]) { const at = turnId(); if (!await TURNS[S.stage](me, () => talk === me && turnId() === at)) break; }
+  } catch (e) { say(e.message); }
+  if (talk === me) stopTalking(); render();
+}
+function talkPanel() {
+  if (!talk) return null;
+  const status = { speaking: 'Lekka is speaking', listening: 'Your turn. Just speak.', thinking: 'One moment' }[talk.phase];
+  return h('section', { class: `talk ${talk.phase}`, 'aria-label': 'Conversation' },
+    h('p', { class: 'turn', role: 'status' }, status), h('div', { class: 'level', 'aria-hidden': 'true' }, h('i')),
+    h('ol', {}, talk.log.slice(-3).map((l) => h('li', { class: l.hers ? 'hers' : '' }, h('span', { lang: l.lang }, l.text), l.english ? h('small', {}, l.english) : null))),
+    h('div', { class: 'row' }, talk.phase === 'listening' && h('button', { onclick: () => talk?.ear.finish() }, 'I have finished'), h('button', { onclick: () => { stopTalking(); render(); } }, 'Stop talking')));
 }
 
 // ---- Drawing -----------------------------------------------------------------
@@ -172,12 +284,13 @@ function renderStart() {
     if (!el.querySelector('progress')) el.replaceChildren(h('progress', { max: S.sample.seconds, 'aria-label': 'Sample meeting' }), h('span', { class: 'clock' }), h('button', { class: 'main', onclick: endSample }, 'Skip to the end'));
     el.querySelector('progress').value = S.time; el.querySelector('.clock').textContent = clock(S.time); return;
   }
-  if (S.stage === 'meeting' && rec) return el.replaceChildren(h('button', { class: 'recording', onclick: stopRecording }, 'End the meeting'), h('span', { class: 'clock' }, clock(S.time)));
+  if (S.stage === 'meeting' && rec) return el.replaceChildren(h('button', { class: 'recording', onclick: stopRecording }, both('end', 'End the meeting')), h('span', { class: 'clock' }, clock(S.time)));
   if (S.stage === 'working') return el.replaceChildren(h('progress', { 'aria-label': 'Writing the book' }), h('span', {}, 'Writing the book'));
   el.replaceChildren(
-    h('button', { class: S.sample ? '' : 'main', onclick: () => openSample(true) }, S.sample ? 'Play the sample again' : 'Play the sample meeting'),
-    S.live && h('button', { onclick: record }, 'Record your meeting'), S.live && h('button', { onclick: fromFile }, 'Use a recording'),
-    h('button', { onclick: () => editGroup() }, S.group.roster.length ? 'Your group' : 'Set up your group'),
+    h('button', { class: S.sample ? '' : 'main', onclick: () => openSample(true) }, both('sample', S.sample ? 'Play the sample again' : 'Play the sample meeting')),
+    ...(S.live ? [h('button', { onclick: tryIt }, 'Try it with your own voice', h('small', {}, `in ${Object.keys(LANGS).length} languages`)), h('button', { onclick: () => record() }, both('record', 'Record your meeting')), h('button', { onclick: fromFile }, 'Use a recording')] : []),
+    h('button', { onclick: () => editGroup() }, both('group', S.group.roster.length ? 'Your group' : 'Set up your group')),
+    ...(past().length ? [h('button', { onclick: passbook }, 'Past meetings')] : []),
   );
 }
 
@@ -200,25 +313,28 @@ function renderSheet() {
   el.replaceChildren(
     lost.length ? h('div', { class: 'nobody' }, 'No name yet: ', lost.map(cell)) : '',
     h('div', { class: 'scroll' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', { class: 'who', scope: 'col' }, 'Member'), kinds.map((k) => h('th', { scope: 'col' }, h('small', { lang: shown.lang }, HEAD[shown.lang][k]), KIND[k][0])), h('th', { scope: 'col' }, 'Total saved'), h('th', { scope: 'col' }, 'Still owes'), done && S.live ? h('th', { scope: 'col' }, 'Read aloud') : null)),
-      h('tbody', {}, lines.map((m) => h('tr', {}, h('th', { class: 'who', scope: 'row' }, m.name, m.native !== m.name ? h('small', { lang: shown.lang }, m.native) : null),
+      h('thead', {}, h('tr', {}, h('th', { class: 'who', scope: 'col' }, 'Member'), kinds.map((k) => h('th', { scope: 'col' }, h('small', { lang: shown.lang }, HEAD[shown.lang][k]), KIND[k][0])), h('th', { scope: 'col' }, 'Total saved'), h('th', { scope: 'col' }, 'Still owes'), done && S.live ? h('th', { scope: 'col' }, 'Her line, aloud') : null)),
+      h('tbody', {}, lines.map((m) => h('tr', {}, h('th', { class: 'who', scope: 'row' }, m.name, m.native !== m.name ? h('small', { lang: shown.lang }, m.native) : null, m.lang && m.lang !== shown.lang ? h('small', {}, `speaks ${LANGS[m.lang].name}`) : null),
         kinds.map((k) => h('td', {}, m.entries.filter((e) => e.kind === k).map(cell))), h('td', { class: 'after' }, m.savedNow.toLocaleString('en-IN')), h('td', { class: 'after' }, m.owesNow ? m.owesNow.toLocaleString('en-IN') : ''),
-        done && S.live ? h('td', {}, h('button', { class: 'say', onclick: () => readOut(m), 'aria-label': `Read ${m.name}’s line aloud` }, 'Play')) : null))),
+        done && S.live ? h('td', { class: 'aloud' }, h('button', { class: 'say', onclick: () => readOut(m), 'aria-label': `Read ${m.name}’s line aloud` }, 'Play'), h('button', { class: 'say', onclick: () => slip(m), 'aria-label': `Send ${m.name} her line` }, 'Send')) : null))),
       h('tfoot', {}, h('tr', {}, h('th', { class: 'who', scope: 'row' }, 'Total'), kinds.map((k) => h('td', {}, total(k) ? total(k).toLocaleString('en-IN') : '')), h('td'), h('td'), done && S.live ? h('td') : null)))),
   );
 }
 
 const compare = () => {
   const total = bookTotal(S.book.opening, entriesOf(S.book)); const gap = S.book.counted - total;
-  return h('dl', { class: 'compare' }, h('dt', {}, 'The book says'), h('dd', {}, rs(total)), h('dt', {}, 'The box has'), h('dd', {}, rs(S.book.counted)),
-    gap ? [h('dt', { class: 'gap' }, gap > 0 ? 'Extra in the box' : 'Missing from the box'), h('dd', { class: 'gap' }, rs(Math.abs(gap)))] : null);
+  return h('dl', { class: 'compare' }, h('dt', {}, both('book', 'The book says')), h('dd', {}, rs(total)), h('dt', {}, both('box', 'The box has')), h('dd', {}, rs(S.book.counted)),
+    gap ? [h('dt', { class: 'gap' }, gap > 0 ? both('extra', 'Extra in the box') : both('missing', 'Missing from the box')), h('dd', { class: 'gap' }, rs(Math.abs(gap)))] : null);
 };
-const listenTo = (e) => { const play = moment(e); return play && h('button', { onclick: play }, 'Hear that moment'); };
+const listenTo = (e) => { const play = moment(e); return play && h('button', { onclick: play }, both('hear', 'Hear that moment')); };
+const talkButton = () => (S.live && !talk ? h('button', { class: 'talk-start', onclick: talkThrough }, both('talk', 'Talk it through with Lekka')) : null);
+const choices = (ask) => ({ offer: [...new Set([...ask.options.slice(0, 3).filter((o) => o.p > 0.03).map((o) => o.v), ask.heard])].sort((a, b) => a - b), best: ask.options.find((o) => o.v !== ask.heard)?.v });
 
 function renderSide() {
   const el = $('side'); el.hidden = !S.book; if (!S.book) return;
   const { ask } = S; const L = S.book.lang; const parts = {
-    meeting: () => [h('h2', {}, `${S.book.slots.length} ${S.book.slots.length === 1 ? 'amount' : 'amounts'} heard so far`), h('p', {}, 'Nobody has to stop and dictate. When the meeting ends, count the cash.')],
+    meeting: () => [h('h2', {}, `${S.book.slots.length} ${S.book.slots.length === 1 ? 'amount' : 'amounts'} heard so far`), S.trial ? [h('p', {}, 'Read these aloud, one after another, as if you were at the meeting. Then end the meeting.'), h('ol', { class: 'script' }, S.trial.lines.map((l) => h('li', {}, h('span', { lang: L }, l.words), L === 'en' ? null : h('small', {}, l.words.replace(/[\p{L}\p{M}]+/gu, (w) => roman(tidy(w), L)), h('br'), l.english))))]
+      : h('p', {}, 'Nobody has to stop and dictate. When the meeting ends, count the cash.')].flat(),
     working: () => [h('h2', {}, 'Writing the last lines'), h('p', {}, `${S.busy} ${S.busy === 1 ? 'piece' : 'pieces'} of the meeting left.`)],
     failed: () => [h('h2', {}, `${new Set(S.failed).size} ${new Set(S.failed).size === 1 ? 'piece was' : 'pieces were'} not heard`), h('p', {}, S.note), h('button', { class: 'big', onclick: retry }, 'Try them again')],
     names: () => {
@@ -227,7 +343,7 @@ function renderSide() {
       const quiet = new Set(silent(S.book).map((x) => x.id));
       const others = S.book.roster.filter((x) => x.id !== ask.member).sort((a, b) => quiet.has(b.id) - quiet.has(a.id));
       return [h('h2', {}, !ask.kindSure ? `${known ? `${m.name}’s` : 'This'} ${rs(ask.heard)}: what was it for?` : `Whose ${KIND[ask.kind][1]} is this ${rs(ask.heard)}?`),
-        h('p', {}, 'The cash total can’t show a wrong name or column, so please check.'), listenTo(ask),
+        h('p', {}, 'The cash total can’t show a wrong name or column, so please check.'), talkButton(), listenTo(ask),
         !ask.kindSure ? h('div', { class: 'choices names' }, Object.keys(KIND).map((k) => h('button', { class: k === ask.kind ? 'big' : '', onclick: () => settle(ask.id, { kind: k }) }, KIND[k][0])), h('button', { onclick: () => settle(ask.id, { kind: 'none' }) }, 'Not a payment'))
           : h('div', { class: 'choices names' }, known && h('button', { class: 'big', onclick: () => settle(ask.id, { member: ask.member }) }, m.name), others.map((x) => h('button', { class: !known && quiet.has(x.id) ? 'big' : '', onclick: () => settle(ask.id, { member: x.id }) }, x.name)), h('button', { onclick: () => settle(ask.id, { kind: 'none' }) }, 'Not a payment'))];
     },
@@ -235,8 +351,8 @@ function renderSide() {
       const m = nameOf(ask.member); const mine = entriesOf(S.book).filter((e) => e.member === m.id); const kinds = ['saving', ...(m.owes > 0 ? ['repayment', 'interest'] : [])];
       const inputs = kinds.map((k) => [k, h('input', { type: 'number', inputmode: 'numeric', min: 0, step: 1, id: `say-${k}`, value: ask.said?.[k] ?? (mine.filter((e) => e.kind === k).reduce((s, e) => s + valueOf(e), 0) || null) })]);
       const none = mine.every((e) => e.missing);
-      return [h('h2', {}, none ? `${m.name} was not heard` : `Part of ${m.name}’s line was not heard`), h('p', {}, 'Ask her to say it once more, close to the phone.'),
-        h('div', { class: 'row' }, S.live && h('button', { onclick: () => speak(SAY[L].again(m.native)) }, 'Ask her aloud'), S.live && h('button', { class: ask.said ? '' : 'big', onclick: (ev) => sayAgain(ev.target) }, 'Record her line')),
+      return [h('h2', {}, none ? `${m.name} was not heard` : `Part of ${m.name}’s line was not heard`), h('p', {}, 'Ask her to say it once more, close to the phone.'), talkButton(),
+        h('div', { class: 'row' }, S.live && h('button', { onclick: () => speak(m, (p, n) => p.again(n)) }, 'Ask her aloud'), S.live && h('button', { class: ask.said ? '' : 'big', onclick: (ev) => sayAgain(ev.currentTarget) }, 'Record her line')),
         ask.said && h('p', { class: 'why' }, `Heard: “${ask.said.heard}”. Check the amounts with her before writing them in.`),
         h('form', { class: 'line', onsubmit: (ev) => { ev.preventDefault(); tellLine(S.book, m.id, Object.fromEntries(inputs.map(([k, i]) => [k, Math.max(0, Math.round(Number(i.value) || 0))]))); next(); } },
           inputs.map(([k, i]) => [h('label', { for: i.id }, KIND[k][0]), i]).flat(), h('button', { class: ask.said || !S.live ? 'big' : '' }, 'Write in her line')),
@@ -244,32 +360,33 @@ function renderSide() {
     },
     count: () => {
       const input = h('input', { type: 'number', inputmode: 'numeric', min: 0, step: 1, id: 'cash', value: S.sample?.counted ?? null });
-      return [h('h2', {}, 'Now count the cash'), h('p', {}, S.sample ? 'The sample group counted this much. Change it to see what Lekka makes of a different count.' : `The box started with ${rs(S.book.opening)}.`),
-        h('form', { onsubmit: (ev) => { ev.preventDefault(); const v = Number(input.value); if (input.value !== '' && v >= 0) { S.book.counted = Math.round(v); next(); } } }, h('label', { for: 'cash' }, 'Cash in the box, in rupees'), input, h('button', { class: 'big' }, 'Compare with the book'))];
+      return [h('h2', {}, both('count', 'Now count the cash')), h('p', {}, S.trial ? `If you read the lines as written, the box should have ${rs(S.trial.right)}. Say or type ${rs(S.trial.right + 100)} instead to watch Lekka look for a mistake.` : S.sample ? 'The sample group counted this much. Change it to see what Lekka makes of a different count.' : `The box started with ${rs(S.book.opening)}.`), talkButton(),
+        h('form', { onsubmit: (ev) => { ev.preventDefault(); const v = Number(input.value); if (input.value !== '' && v >= 0) { S.book.counted = Math.round(v); next(); } } }, h('label', { for: 'cash' }, 'Cash in the box, in rupees'), input, h('button', { class: 'big' }, both('compare', 'Compare with the book')))];
     },
     ask: () => {
-      const m = nameOf(ask.member); const offer = [...new Set([...ask.options.slice(0, 3).filter((o) => o.p > 0.03).map((o) => o.v), ask.heard])].sort((a, b) => a - b);
-      const best = ask.options.find((o) => o.v !== ask.heard)?.v; const question = ask.missing ? SAY[L].paid(m.native, ask.kind) : SAY[L].ask(m.native, ask.kind, offer.filter(Boolean));
+      const m = nameOf(ask.member); const { offer, best } = choices(ask); const question = (p, n) => (ask.missing ? p.paid(n, ask.kind) : p.ask(n, ask.kind, offer.filter(Boolean)));
       const sound = (v) => spoken(v, L)[0].join(' ');
       return [compare(), h('h2', {}, ask.missing ? `${m.name}, did you pay your ${KIND[ask.kind][1]} today?` : `${m.name}, was your ${KIND[ask.kind][1]} ${offer.filter(Boolean).map(rs).join(' or ')}?`),
         h('p', { class: 'why' }, ask.missing ? `No ${KIND[ask.kind][1]} was heard from her, and ${rs(best || ask.usual)} would explain the gap.`
           : ask.huge ? `Lekka wrote ${rs(ask.heard)}, which is far more than a usual payment. Noise can add zeros to an amount.`
           : `Lekka wrote ${rs(ask.heard)}, but ${best ? `“${sound(best)}” (${best}) can sound like “${sound(ask.heard)}” (${ask.heard})` : 'the money may not have been paid'}. The shaded amounts could explain the gap too, and her answer would settle the most.`),
-        h('div', { class: 'choices' }, offer.map((v) => h('button', { class: 'big', onclick: () => settle(ask.id, { amount: v }) }, v ? rs(v) : 'She did not pay'))),
-        h('div', { class: 'row' }, listenTo(ask), S.live && h('button', { onclick: () => speak(question) }, 'Ask her aloud'), S.live && h('button', { onclick: (ev) => hearAnswer(ev.target, offer, question) }, 'Answer by voice'), h('button', { onclick: () => fix(ask) }, 'Something else'))];
+        h('div', { class: 'choices' }, offer.map((v) => h('button', { class: 'big', onclick: () => settle(ask.id, { amount: v }) }, v ? rs(v) : both('nopay', 'She did not pay')))),
+        talkButton(), h('div', { class: 'row' }, listenTo(ask), S.live && !talk && h('button', { onclick: () => speak(m, question) }, 'Ask her aloud'), S.live && !talk && h('button', { onclick: (ev) => hearAnswer(ev.currentTarget, offer, question(SAY[voiceOf(m).lang], voiceOf(m).name), voiceOf(m).lang) }, 'Answer by voice'), h('button', { onclick: () => fix(ask) }, 'Something else'))];
     },
     recount: () => [compare(), h('h2', {}, S.solved.explained ? 'Still no match after six answers' : 'No misheard amount explains this'), h('p', {}, 'Count the cash once more. If it is the same, something was paid or taken without being said. Lekka won’t force the book to match.'),
-      h('div', { class: 'choices' }, h('button', { class: 'big', onclick: () => { S.book.counted = null; S.book.asked = 0; next(); } }, 'Count again'), h('button', { onclick: addByHand }, 'Write in a missed payment'))],
+      h('div', { class: 'choices' }, h('button', { class: 'big', onclick: () => { S.book.counted = null; S.book.asked = 0; next(); } }, both('recount', 'Count again')), h('button', { onclick: addByHand }, 'Write in a missed payment'))],
     done: () => {
       const fixed = entriesOf(S.book).filter((e) => e.sure != null && e.sure !== e.heard && !e.byHand).length;
       // A payment written under the wrong name leaves its real owner's line empty.
       const silent = entriesOf(S.book).filter((e) => e.missing && e.sure == null).map((e) => `${nameOf(e.member).name} (${KIND[e.kind][1]})`);
       return [compare(), h('h2', {}, 'The book and the box agree'), h('p', {}, fixed ? `${fixed} misheard ${fixed === 1 ? 'amount was' : 'amounts were'} corrected in red. ` : 'Nothing had to be corrected. ', 'The cash can’t show a wrong name, so let each member check her own line.'),
         silent.length ? h('p', {}, h('strong', {}, 'Check these first. '), `Nothing was heard from ${silent.join(', ')}. If she did pay, it is under someone else’s name.`) : null,
-        h('div', { class: 'choices' }, S.live && h('button', { onclick: (ev) => askBook(ev.target) }, 'Ask the book a question'), h('button', { onclick: download }, 'Download as a spreadsheet'), !S.sample && h('button', { class: 'big', onclick: close }, 'Close the book'))];
+        h('div', { class: 'choices' }, S.live && h('button', { onclick: (ev) => askBook(ev.currentTarget) }, 'Ask the book a question'), S.live && h('button', { onclick: (ev) => minutes(ev.currentTarget) }, 'Write the minutes'), h('button', { onclick: download }, 'Download as a spreadsheet'), !S.sample && !S.trial && h('button', { class: 'big', onclick: close }, 'Close the book'))];
     },
   };
-  el.replaceChildren(...(parts[S.stage]?.() ?? []).flat().filter(Boolean));
+  const typed = el.contains(document.activeElement) ? document.activeElement.id : '';
+  el.replaceChildren(...[talkPanel(), ...(parts[S.stage]?.() ?? [])].flat(2).filter(Boolean));
+  if (typed) document.getElementById(typed)?.focus();
 }
 
 function renderHeard() {
@@ -288,18 +405,20 @@ async function byVoice(button, then) {
   hush();
   try { stopAnswer = await shortAnswer(); button.classList.add('recording'); button.textContent = 'Done speaking'; } catch { say('Lekka needs the microphone. Allow it in the browser, then try again.'); }
 }
-const hearAnswer = (button, options, question) => byVoice(button, async (audio) => {
-  const id = S.ask.id; const r = await api('answer', { lang: S.book.lang, audio, options, question });
+const hearAnswer = (button, options, question, spoke) => byVoice(button, async (audio) => {
+  const id = S.ask.id; const r = await api('answer', { lang: spoke, audio, options, question });
   if (r.amount != null) { say(`She said: ${r.heard}`); settle(id, { amount: r.amount }); } else { say(r.heard ? `Heard “${r.heard}”, which doesn’t settle it. Tap the amount instead.` : 'Nothing was heard. Try again, closer to the phone.'); render(); }
 });
+// What one member said on her own, as { heard, saving, repayment, interest }.
+async function lineFrom(audio, spoke, m) {
+  const roster = [{ id: m.id, name: m.name, native: voiceOf(m).name }]; const l = await api('hear', { lang: spoke, audio, roster }); if (!l.a) return {};
+  const { slots } = await api('label', { lang: spoke, want: 1, roster, lines: [{ n: 1, a: l.a, b: l.b }] });
+  const said = { heard: l.a }; slots.forEach((x) => { if (KINDS[x.kind]) said[x.kind] = x.amount; }); return said;
+}
 // Her line again, from close by. It only fills in the boxes: she still has to agree.
 const sayAgain = (button) => byVoice(button, async (audio) => {
-  const { ask, book } = S; const roster = book.roster.map(({ id, name, native }) => ({ id, name, native }));
-  const l = await api('hear', { lang: book.lang, audio, roster }); if (S.ask !== ask) return;
-  if (!l.a) { say('Nothing was heard. Try again, closer to the phone.'); return render(); }
-  const { slots } = await api('label', { lang: book.lang, want: 1, roster, lines: [{ n: 1, a: l.a, b: l.b }] });
-  if (S.ask !== ask) return;
-  const said = { heard: l.a }; slots.forEach((x) => { if (KINDS[x.kind]) said[x.kind] = x.amount; });
+  const { ask } = S; const m = nameOf(ask.member); const said = await lineFrom(audio, voiceOf(m).lang, m); if (S.ask !== ask) return;
+  if (!said.heard) { say('Nothing was heard. Try again, closer to the phone.'); return render(); }
   S.ask = { ...ask, said }; say(''); render();
 });
 const askBook = (button) => byVoice(button, async (audio) => {
@@ -307,7 +426,7 @@ const askBook = (button) => byVoice(button, async (audio) => {
   const m = rows(S.book).find((x) => x.id === r.member); const p = SAY[S.book.lang];
   const lines = r.facts.map((f) => (f === 'cash' ? p.cash(S.book.counted) : !m ? null : f === 'saved' ? `${m.native}, ${p.saved(m.savedNow)}` : f === 'owes' ? `${m.native}, ${p.owes(m.owesNow)}` : p.today(m.native, m.entries.filter((e) => valueOf(e) > 0).map((e) => [e.kind, valueOf(e)])))).filter(Boolean);
   render(); say(lines.length ? `“${r.heard}” ${lines.join(' ')}` : `Heard “${r.heard}”. Say a member’s name and ask what she paid, has saved or still owes.`);
-  if (lines.length) await speak(lines.join(' '));
+  if (lines.length) await speak(null, () => lines.join(' '));
 });
 
 // ---- Dialogs -----------------------------------------------------------------
@@ -332,27 +451,105 @@ function fix(e) {
 }
 const addByHand = () => payment('Write in a missed payment', null, (v) => { S.book.extra.push({ id: `hand-${Date.now()}`, ...v }); next(); });
 
+// Pick a language, read three lines aloud, and see what Lekka makes of them.
+function tryIt() {
+  const pick = h('select', {}, Object.entries(LANGS).map(([k, l]) => h('option', { value: k, selected: k === lang() }, l.own === l.name ? l.name : `${l.own} (${l.name})`)));
+  dialog(h('form', { onsubmit: (ev) => { ev.preventDefault(); $('dialog').close(); record(example(pick.value)); } },
+    h('h2', {}, 'Try it with your own voice'), h('p', {}, 'You play three members of a savings group. Lekka shows you what to say, writes the book, and then talks it through with you.'),
+    field('Language', pick), h('p', {}, 'Your voice goes to Sarvam to be written down. Lekka saves no recording.'), h('div', { class: 'row' }, h('button', { class: 'main' }, 'Start speaking'), cancel())));
+}
+
 function editGroup(then) {
   const g = structuredClone(S.group); const body = h('tbody');
-  const cols = [['name', 'Name', 'text'], ['native', 'Name in her script', 'text'], ['usual', 'Usual saving', 'number'], ['saved', 'Saved so far', 'number'], ['owes', 'Still owes', 'number'], ['instalment', 'Instalment', 'number']];
-  const row = (m) => { const tr = h('tr', { 'data-id': m.id ?? '' }, cols.map(([k, label, type]) => h('td', {}, h('input', { 'data-k': k, type, min: type === 'number' ? 0 : null, value: m[k] ?? '', 'aria-label': label })))); body.append(tr); return tr; };
+  const cols = [['name', 'Name', 'text'], ['native', 'Name in the group’s script', 'text'], ['lang', 'Speaks', 'lang'], ['usual', 'Usual saving', 'number'], ['saved', 'Saved so far', 'number'], ['owes', 'Still owes', 'number'], ['instalment', 'Instalment', 'number']];
+  const row = (m) => {
+    const tr = h('tr', { 'data-id': m.id ?? '' }, cols.map(([k, label, type]) => h('td', {}, type === 'lang'
+      ? h('select', { 'data-k': k, 'aria-label': label }, h('option', { value: '' }, 'Same as the group'), Object.entries(LANGS).map(([v, l]) => h('option', { value: v, selected: m.lang === v }, l.name)))
+      : h('input', { 'data-k': k, type, min: type === 'number' ? 0 : null, value: m[k] ?? '', 'aria-label': label })))); body.append(tr); return tr;
+  };
   (g.roster.length ? g.roster : [{}, {}, {}, {}]).forEach(row);
-  const lang = h('select', {}, [['te', 'Telugu'], ['hi', 'Hindi']].map(([v, n]) => h('option', { value: v, selected: g.lang === v }, n)));
+  const pick = h('select', {}, Object.entries(LANGS).map(([v, l]) => h('option', { value: v, selected: g.lang === v }, l.name)));
   const opening = h('input', { type: 'number', min: 0, step: 1, value: g.opening });
-  const problem = h('p', { role: 'alert' });
-  dialog(h('form', { onsubmit: (ev) => {
-    ev.preventDefault();
-    const roster = [...body.children].map((tr) => Object.fromEntries([...tr.querySelectorAll('input')].map((i) => [i.dataset.k, i.type === 'number' ? Math.round(Number(i.value) || 0) : i.value.trim()]).concat([['id', tr.dataset.id]])))
-      .filter((m) => m.name || m.native).map((m, i) => ({ ...m, name: m.name || m.native, id: m.id || `m${Date.now().toString(36)}${i}` }));
-    const script = lang.value === 'te' ? /\p{Script=Telugu}/u : /\p{Script=Devanagari}/u; const bad = roster.find((m) => !script.test(m.native));
-    if (!roster.length) { problem.textContent = 'Add at least one member.'; return; }
-    if (bad) { problem.textContent = `Write ${bad.name}’s name in ${lang.value === 'te' ? 'Telugu' : 'Hindi'} script too, so Lekka knows it when it hears it.`; return; }
-    if (roster.length > 25) { problem.textContent = 'A group can have up to 25 members.'; return; }
-    S.group = { lang: lang.value, opening: Math.round(Number(opening.value) || 0), roster }; store.set('group', S.group); $('dialog').close();
+  const problem = h('p', { role: 'alert' }); const save = h('button', { class: 'main' }, 'Save the group');
+  // Fills in names that are not in the group's script yet. A person checks them before saving.
+  const spell = async (rows) => {
+    const { names } = await api('spell', { names: rows.map((r) => ({ name: r.m.name, lang: pick.value })) });
+    rows.forEach((r, i) => { r.tr.querySelector('[data-k=native]').value = names[i]; }); return names.every(Boolean);
+  };
+  dialog(h('form', { onsubmit: async (ev) => {
+    ev.preventDefault(); if (save.disabled) return;
+    const all = [...body.children].map((tr) => ({ tr, m: Object.fromEntries([...tr.querySelectorAll('[data-k]')].map((i) => [i.dataset.k, i.type === 'number' ? Math.round(Number(i.value) || 0) : i.value.trim()]).concat([['id', tr.dataset.id]])) }))
+      .filter(({ m }) => m.name || m.native).map(({ tr, m }, i) => ({ tr, m: { ...m, name: m.name || m.native, native: tidy(m.native || (pick.value === 'en' ? m.name : '')), lang: m.lang || undefined, spelt: g.roster.find((x) => x.id === m.id && x.name === m.name)?.spelt, id: m.id || `m${Date.now().toString(36)}${i}` } }));
+    const L = LANGS[pick.value]; const bad = all.filter(({ m }) => !inScript(m.native, pick.value));
+    if (!all.length) { problem.textContent = 'Add at least one member.'; return; }
+    if (all.length > 25) { problem.textContent = 'A group can have up to 25 members.'; return; }
+    save.disabled = true;
+    try {
+      if (bad.length) {
+        const ask = `Write ${bad[0].m.name}’s name in ${L.name} script too, so Lekka knows it when it hears it.`;
+        if (!S.live) { problem.textContent = ask; return; }
+        problem.textContent = `Writing the names in ${L.name}`;
+        problem.textContent = await spell(bad) ? `Lekka wrote ${bad.length === 1 ? 'a name' : `${bad.length} names`} in ${L.name} script. Check ${bad.length === 1 ? 'it' : 'them'}, then save.` : ask; return;
+      }
+      // A member who speaks another language is spoken to in it, so her name is needed in that script too.
+      const others = all.filter(({ m }) => m.lang && m.lang !== pick.value && !m.spelt?.[m.lang]);
+      if (others.length && S.live) { const { names } = await api('spell', { names: others.map(({ m }) => ({ name: m.name, lang: m.lang })) }); others.forEach(({ m }, i) => { if (names[i]) m.spelt = { [m.lang]: names[i] }; }); }
+    } catch (e) { problem.textContent = e.message; return; } finally { save.disabled = false; }
+    S.group = { lang: pick.value, opening: Math.round(Number(opening.value) || 0), roster: all.map(({ m }) => m) }; store.set('group', S.group); $('dialog').close();
     if (typeof then === 'function') then(); else { if (!S.sample && S.stage === 'start') render(); say('Your group is saved in this browser.'); renderStart(); }
-  } }, h('h2', {}, 'Your group'), h('div', { class: 'pair' }, h('div', {}, field('Language of the meeting', lang)), h('div', {}, field('Cash in the box before the meeting', opening))),
+  } }, h('h2', {}, 'Your group'), h('div', { class: 'pair' }, h('div', {}, field('Language of the meeting', pick)), h('div', {}, field('Cash in the box before the meeting', opening))),
   h('div', { class: 'scroll' }, h('table', { class: 'roster' }, h('thead', {}, h('tr', {}, cols.map(([, l]) => h('th', { scope: 'col' }, l)))), body)), problem,
-  h('div', { class: 'row' }, h('button', { class: 'main' }, 'Save the group'), h('button', { type: 'button', onclick: () => row({}).querySelector('input').focus() }, 'Add a member'), cancel())));
+  h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => row({}).querySelector('input').focus() }, 'Add a member'), cancel())));
+}
+
+// ---- What members take home --------------------------------------------------
+// Her line as a voice message, for a phone that is not in the room.
+async function slip(m) {
+  const v = voiceOf(m); const text = herLine(m)(SAY[v.lang], v.name); say('');
+  let audio; try { ({ audio } = await api('speak', { lang: v.lang, text })); } catch (e) { return say(e.message); }
+  const file = new File([fromBase64(audio)], `lekka-${m.name.replace(/[^\p{L}\p{N}]+/gu, '-')}.mp3`, { type: 'audio/mpeg' }); const url = URL.createObjectURL(file);
+  const problem = h('p', { role: 'alert' });
+  const send = navigator.canShare?.({ files: [file] }) && h('button', { type: 'button', class: 'main', onclick: () => navigator.share({ files: [file], text }).catch((e) => { if (e.name !== 'AbortError') problem.textContent = 'This phone would not share it. Save the sound and send that.'; }) }, both('send', 'Send it to her'));
+  const d = dialog(h('h2', {}, `${m.name}’s line`), h('p', { class: 'words', lang: v.lang }, text), v.lang === 'en' ? null : h('p', { class: 'english' }, herLine(m)(SAY.en, m.name)),
+    h('audio', { controls: true, src: url }), problem, h('div', { class: 'row' }, send, h('a', { class: 'button', href: url, download: file.name }, 'Save the sound'), h('button', { type: 'button', onclick: () => d.close() }, 'Close')));
+  d.addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
+}
+const day = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+const sums = (list) => Object.keys(KIND).map((k) => [k, list.flatMap((m) => m.entries).filter((e) => e.kind === k).reduce((s, e) => s + valueOf(e), 0)]).filter(([, v]) => v);
+
+// The minutes book. 105B writes what was talked about. Who came and every figure are
+// taken from the account book.
+async function minutes(button) {
+  const { book } = S;
+  if (!book.points) {
+    button.disabled = true; button.textContent = 'Writing';
+    try { book.points = (await api('minutes', { lang: book.lang, roster: shortRoster(), lines: S.lines.map((l) => l.a || '').filter(Boolean) })).points; keep(); } catch (e) { say(e.message); return render(); }
+    render(); if (S.book !== book) return;
+  }
+  const list = rows(book); const here = list.filter((m) => m.entries.some((e) => valueOf(e) > 0)); const points = h('ol', { class: 'points' });
+  const draw = () => points.replaceChildren(...book.points.map((p, i) => h('li', {}, ['native', 'english'].filter((k) => k === 'native' || book.lang !== 'en').map((k) => h('p', { lang: k === 'native' ? book.lang : 'en', class: k, contenteditable: 'plaintext-only', onblur: (ev) => { p[k] = ev.target.textContent.trim(); keep(); } }, p[k])), h('button', { type: 'button', class: 'noprint', onclick: () => { book.points.splice(i, 1); keep(); draw(); } }, 'Remove'))));
+  draw();
+  dialog(h('article', { class: 'minutes' }, h('h2', {}, 'Minutes of the meeting'), h('p', {}, day(Date.now())),
+    h('h3', {}, `Members who paid or borrowed (${here.length} of ${list.length})`), h('p', {}, here.map((m) => (m.native === m.name ? m.name : `${m.name} (${m.native})`)).join(', ') || 'Nobody'),
+    h('h3', {}, 'Money'), h('dl', { class: 'money' }, h('dt', {}, 'Cash at the start'), h('dd', {}, rs(book.opening)), sums(list).map(([k, v]) => [h('dt', {}, KIND[k][0]), h('dd', {}, rs(v))]).flat(), h('dt', {}, 'Cash counted at the end'), h('dd', {}, rs(book.counted))),
+    h('h3', {}, 'Discussed and decided'), book.points.length ? points : h('p', {}, 'Nothing besides payments was heard.'),
+    h('p', { class: 'noprint' }, 'Sarvam 105B wrote these points from what was heard, so read them before anyone signs. Click a line to correct it. The figures come from the book.'), h('p', { class: 'sign' }, 'Signed')),
+  h('div', { class: 'row noprint' }, h('button', { type: 'button', class: 'main', autofocus: true, onclick: () => print() }, 'Print'), h('button', { type: 'button', onclick: () => $('dialog').close() }, 'Close')));
+}
+
+// Closed meetings, one member or the whole group at a time.
+const past = () => store.get('past') ?? [];
+function passbook() {
+  const all = past(); const members = new Map(all.flatMap((p) => p.rows.map((m) => [m.id, m.name]))); const out = h('div', { class: 'scroll' });
+  const pick = h('select', { onchange: () => draw() }, h('option', { value: '' }, 'Whole group'), [...members].map(([id, n]) => h('option', { value: id }, n)));
+  const num = (v) => (v ? v.toLocaleString('en-IN') : '');
+  const draw = () => {
+    const kinds = Object.keys(KIND).filter((k) => all.some((p) => p.rows.some((m) => m.sums[k]))); const who = pick.value;
+    out.replaceChildren(h('table', {}, h('thead', {}, h('tr', {}, h('th', { class: 'who', scope: 'col' }, 'Meeting'), kinds.map((k) => h('th', { scope: 'col' }, KIND[k][0])), who ? [h('th', { scope: 'col' }, 'Total saved'), h('th', { scope: 'col' }, 'Still owes')] : h('th', { scope: 'col' }, 'Cash in the box'))),
+      h('tbody', {}, all.map((p) => { const list = who ? p.rows.filter((m) => m.id === who) : p.rows; return h('tr', {}, h('th', { class: 'who', scope: 'row' }, day(p.date)), kinds.map((k) => h('td', {}, num(list.reduce((s, m) => s + (m.sums[k] ?? 0), 0)))), who ? [h('td', {}, num(list[0]?.saved)), h('td', {}, num(list[0]?.owes))] : h('td', {}, num(p.counted))); }).reverse())));
+  };
+  draw();
+  dialog(h('h2', {}, 'Past meetings'), field('Show', pick), out, h('div', { class: 'row noprint' }, h('button', { type: 'button', class: 'main', autofocus: true, onclick: () => print() }, 'Print'), h('button', { type: 'button', onclick: () => $('dialog').close() }, 'Close')));
 }
 
 // ---- Finishing ---------------------------------------------------------------
@@ -365,7 +562,8 @@ function download() {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function close() {
-  const now = rows(S.book);
+  stopTalking(); const now = rows(S.book);
+  store.set('past', [...past(), { date: Date.now(), counted: S.book.counted, rows: now.map((m) => ({ id: m.id, name: m.name, sums: Object.fromEntries(sums([m])), saved: m.savedNow, owes: m.owesNow })) }].slice(-120));
   S.group = { lang: S.book.lang, opening: S.book.counted, roster: now.map(({ entries, savedNow, owesNow, ...m }) => ({ ...m, saved: savedNow, owes: owesNow })) };
   store.set('group', S.group); store.set('meeting', null); Object.assign(S, { book: null, stage: 'start', lines: [] });
   say(`The book is closed. The next meeting starts with ${rs(S.group.opening)} in the box.`); render();

@@ -3,6 +3,13 @@
 @font-face { font-family: Anek; src: url(/fonts/anek-telugu-telugu-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0C00-0C7F, U+200C-200D, U+25CC; font-display: swap; }
 @font-face { font-family: Anek; src: url(/fonts/anek-telugu-latin-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0000-00FF, U+2000-206F, U+2122, U+2212; font-display: swap; }
 @font-face { font-family: Anek; src: url(/fonts/anek-telugu-latin-ext-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0100-024F, U+20A0-20CF; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-bangla-bengali-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0980-09FF, U+200C-200D, U+25CC; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-gurmukhi-gurmukhi-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0A00-0A7F, U+200C-200D, U+25CC; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-gujarati-gujarati-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0A80-0AFF, U+200C-200D, U+25CC; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-odia-oriya-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0B00-0B7F, U+200C-200D, U+25CC; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-tamil-tamil-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0B80-0BFF, U+200C-200D, U+25CC; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-kannada-kannada-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0C80-0CFF, U+200C-200D, U+25CC; font-display: swap; }
+@font-face { font-family: Anek; src: url(/fonts/anek-malayalam-malayalam-wght-normal.woff2) format('woff2'); font-weight: 100 800; unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC; font-display: swap; }
 @font-face { font-family: Tiro; src: url(/fonts/tiro-devanagari-hindi-devanagari-400-normal.woff2) format('woff2'); unicode-range: U+0900-097F; font-display: swap; }
 :root {
   --cloth: #8e1b2e; --cloth-deep: #6f1222; --paper: #f2f7ef; --rule: #a9cbbd; --ink: #17284a; --faint: #51617c;
@@ -22,7 +29,8 @@ aside :focus-visible { outline-color: var(--mark); }
 h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); font-weight: 750; line-height: 1.1; margin: 0; letter-spacing: -.01em; }
 h1 span { font-weight: 750; margin-right: .15em; }
 .lead { max-width: 36em; font-size: 1.2rem; margin: .5rem 0 1.25rem; text-wrap: pretty; }
-.start { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.start { display: flex; flex-wrap: wrap; gap: .6rem; align-items: stretch; }
+.start > :not(button) { align-self: center; }
 .start button { border: 2px solid #fff; background: transparent; color: #fff; padding: .55rem 1.1rem; font-weight: 600; border-radius: 4px; }
 .start button.main { background: #fff; color: var(--cloth-deep); }
 .start button:hover { background: var(--cloth-deep); color: #fff; }
@@ -87,6 +95,41 @@ dialog .row button, .plain { border: 1.5px solid var(--ink); background: none; p
 dialog .row button.main { background: var(--ink); color: #fff; }
 .roster th, .roster td { padding: .25rem .3rem; text-align: left; height: auto; border-bottom: 0; } .roster input { min-width: 5.5rem; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+
+/* A button in the group's language, with the English under it. */
+button .own { display: block; line-height: 1.25; }
+button small, dt small { display: block; font-weight: 400; font-size: .82em; opacity: .85; }
+.start button { text-align: left; line-height: 1.25; }
+
+/* The conversation. What Lekka says is on the box; what she says is on a paper slip. */
+.talk { margin: 0 0 1rem; padding-bottom: 1rem; border-bottom: 1px solid #ffffff55; }
+.talk ol { list-style: none; margin: .2rem 0 .9rem; padding: 0; display: grid; gap: .55rem; }
+.talk li { font-size: 1.12rem; line-height: 1.35; }
+.talk li small { display: block; font-size: .88rem; color: #cfe3da; }
+.talk li:not(:nth-last-child(-n+2)) { opacity: .6; }
+.talk .hers { justify-self: end; background: var(--paper); color: var(--ink); padding: .35rem .7rem; border-radius: 4px; max-width: 90%; }
+.talk .turn { font-weight: 700; margin: 0 0 .35rem; }
+.talk.listening .turn { color: var(--mark); }
+.level { height: .5rem; background: var(--box-deep); border-radius: 99px; overflow: hidden; margin-bottom: .7rem; }
+.level i { display: block; height: 100%; background: var(--mark); transform: scaleX(0); transform-origin: left; transition: transform .1s linear; }
+.talk-start { width: 100%; margin: .2rem 0 .8rem; background: var(--mark) !important; border-color: var(--mark) !important; color: var(--ink) !important; font-size: 1.15rem; }
+.talk-start:hover { background: #fff !important; }
+.script { padding-left: 1.3rem; margin: .8rem 0 0; } .script li { margin-bottom: .9rem; font-size: 1.15rem; } .script small { display: block; line-height: 1.4; color: #cfe3da; font-size: .88rem; }
+.aloud { white-space: nowrap; } .aloud .say + .say { margin-left: .35rem; }
+
+.words { font-size: 1.2rem; } .english { color: var(--faint); }
+dialog audio { width: 100%; margin: .4rem 0; }
+dialog a.button { border: 1.5px solid var(--ink); color: inherit; text-decoration: none; padding: .45rem .9rem; border-radius: 4px; font-weight: 600; }
+.roster select { min-width: 9rem; }
+.minutes h3 { margin: 1.1rem 0 .3rem; font-size: 1.05rem; } .minutes p { margin: .2rem 0; }
+.money { display: grid; grid-template-columns: auto auto; justify-content: start; gap: .1rem 2rem; margin: 0; font-variant-numeric: tabular-nums; } .money dd { margin: 0; text-align: right; }
+.points { padding-left: 1.4rem; } .points li { margin-bottom: .7rem; } .points .native { font-size: 1.1rem; } .points .english { color: var(--faint); }
+.points button { border: 0; background: none; padding: 0; text-decoration: underline; color: var(--faint); font-size: .9rem; }
+.sign { margin-top: 2.5rem !important; border-top: 1px solid var(--ink); width: 14rem; }
+@media print {
+  body > *:not(dialog), .noprint { display: none !important; }
+  dialog { position: static; border: 0; width: auto; max-height: none; overflow: visible; background: #fff; }
+}
 
 @media (max-width: 72rem) {
   main { grid-template-columns: minmax(0, 1fr); padding: 0 .75rem; }

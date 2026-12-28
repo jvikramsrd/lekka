@@ -1,6 +1,6 @@
 {
   "name": "lekka",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Listens to a savings group's meeting, writes the ledger, and uses the cash count to find the amount it misheard.",
   "type": "module",
   "license": "MIT",
@@ -10,6 +10,7 @@
     "dev": "node --watch server.js",
     "test": "node --test test/*.test.js",
     "sample": "node --env-file=.env scripts/make-sample.js",
-    "eval": "node --env-file=.env scripts/eval.js"
+    "eval": "node --env-file=.env scripts/eval.js",
+    "voices": "node --env-file=.env scripts/voices.js"
   }
 }
