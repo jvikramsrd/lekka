@@ -42,7 +42,7 @@ A new language is more than a translation here, because Lekka has to know how it
 
 **Only Telugu has been measured on whole meetings.** `npm run voices` makes Bulbul say sample lines in each language, has Saaras write them down, and counts how many names and amounts survive.
 
-On 28 December 2026 we ran a check like it on the live app. In each language Bulbul said five lines with 13 amounts, from 20 to 7,410, then answered Lekka's five kinds of question: the cash total, 20 or 120, yes, no, and whose it was. Every answer was understood in all 11 languages. Saaras got every amount right in both hearings, except one: in Kannada, Lekka could not read the way 83 was written in the second hearing.
+On 28 December 2026 we ran a check like it on the live app. In each language Bulbul said five lines with 13 amounts, from 20 to 7,410, then answered Lekka's five kinds of question: the cash total, 20 or 120, yes, no, and whose it was. Every answer was understood in all 11 languages. Saaras got every amount right in both hearings, except one: in Kannada, Lekka could not read the way 83 was written in the second hearing. That spelling has since been added.
 
 The first run found four things, now fixed. The worst was that Bulbul's Kannada voice, given digits, drops the end of a number and says 120 as "one hundred", so Lekka now writes Kannada numbers out as words. The others were spellings of numbers in Malayalam, Odia and English that Lekka could not read. These are clean computer voices in a silent room, the easiest case there is. The whole spoken conversation, from the cash count to the corrected book, was also run on the live app in Telugu and Tamil, with a computer voice in place of the microphone.
 
@@ -71,7 +71,7 @@ Setting up a group means copying every member's savings and loan out of the old 
 | Document AI | Reads members, savings and loans from a photo of the paper book, with how sure it is of each |
 | Transliteration | Names typed in English are written in the group's script, and in a member's own. Names read from the paper book are written in English letters |
 
-In a meeting, no language model writes a number or adds one up. Code finds the amounts in the transcript, so one can be misheard but never made up. Amounts are taken out of the transcript before 105B sees it for the minutes, and any point it writes with a number in it is thrown away. Lines with nothing in them but payments are left out, because given only those it made points up.
+In a meeting, no language model writes a number or adds one up. Code finds the amounts in the transcript, so one can be misheard but never made up. Amounts are taken out of the transcript before 105B sees it for the minutes, and any point it writes with a number in it is thrown away. Sentences with nothing in them but payments are left out, because given only those it made points up. 105B labels what each point is about, and code keeps only loans, absences, decisions, plans and problems. It can still get a detail wrong, such as what a loan is for, so a person reads the minutes before anyone signs.
 
 ## How well it works
 

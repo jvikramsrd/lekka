@@ -79,6 +79,7 @@ test('spellings Saaras really wrote', () => {
   const v = (t, l) => findAmounts(tidy(t), l).map((a) => a.value);
   assert.deepEqual(v('തവണ ആയിരത്തി ഇരുനൂറ്റമ്പത് രൂപ പലിശ അറുപത് രൂപ', 'ml'), [1250, 60]);
   assert.deepEqual(v('two thousand and seventy five rupees seven thousand four hundred and ten rupees', 'en'), [2075, 7410]); assert.deepEqual(v('മുന്നൂറ്റമ്പത് രൂപ', 'ml'), [350]);
+  assert.deepEqual(v('ಎಂಬತ್ತ್ಮೂರು ರೂಪಾಯಿ ಮುನ್ನೂರ ಐವತ್ತು ರೂಪಾಯಿ', 'kn'), [83, 350]);
   assert.deepEqual(v('ଲକ୍ଷ୍ମୀ ସଞ୍ଚୟ ସହେ ଟଙ୍କା', 'od'), [100]); assert.deepEqual(v('ତାଙ୍କ ସହ ଆସିଲି', 'od'), []);
 });
 test('minutes are not written from payments alone', async () => {

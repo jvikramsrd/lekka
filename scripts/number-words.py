@@ -8,7 +8,7 @@ from num_to_words import num_to_word
 
 clean = lambda s: unicodedata.normalize('NFC', s).replace('\u200c', '').replace('\u200d', '').strip()
 WRONG = {('kn', 83, 'ಎಂಬತ್ತೆರಡು'), ('bn', 11, 'একাদশ'), ('bn', 12, 'দ্বাদশ'), ('bn', 13, 'ত্রয়োদশ'), ('od', 10, 'ନଅ')}  # wrong in a source, or "eleventh" and not "eleven"
-MORE = {('pa', 1): ['ਇਕ'], ('od', 60): ['ଷାଠିଏ', 'ଷାଠେ'], ('bn', 6): ['ছ'], ('bn', 9): ['ন'], ('gu', 60): ['સાઠ'], ('pa', 45): ['ਪੰਤਾਲੀ'], ('pa', 75): ['ਪਚੱਤਰ', 'ਪੰਝੱਤਰ']}
+MORE = {('kn', 83): ['ಎಂಬತ್ತ್ಮೂರು', 'ಎಂಬತ್ತಮೂರು'], ('pa', 1): ['ਇਕ'], ('od', 60): ['ଷାଠିଏ', 'ଷାଠେ'], ('bn', 6): ['ছ'], ('bn', 9): ['ন'], ('gu', 60): ['સાઠ'], ('pa', 45): ['ਪੰਤਾਲੀ'], ('pa', 75): ['ਪਚੱਤਰ', 'ਪੰਝੱਤਰ']}
 out = {}
 for lang in ['ta', 'kn', 'ml', 'mr', 'bn', 'gu', 'pa', 'od']:
     src = 'or' if lang == 'od' else lang
