@@ -4,9 +4,9 @@
 
 Lekka listens to a women's savings group's meeting and writes the account book. When the counted cash does not match, it finds the amount it most likely misheard and asks that one member one question, aloud, in her language.
 
-[![₹100 too much in the box. Lekka works out that Padma's interest was probably 120, not 20, and asks her](docs/front.jpg)](https://github.com/jvikramsrd/lekka/blob/main/docs/demo.mp4)
+[![₹100 too much in the box. Lekka works out that Padma's interest was probably 120, not 20, and asks her](docs/front.jpg)](https://cdn.jsdelivr.net/gh/jvikramsrd/lekka@a02c832/docs/demo.mp4)
 
-**[Watch the demo](https://github.com/jvikramsrd/lekka/blob/main/docs/demo.mp4)** (77 seconds): the sample meeting, with what Saaras really heard. The spoken conversation is newer and is not in it yet.
+**[Watch the demo](https://cdn.jsdelivr.net/gh/jvikramsrd/lekka@a02c832/docs/demo.mp4)** (77 seconds): the sample meeting, with what Saaras really heard. The spoken conversation is newer and is not in it yet.
 
 Built for the Sarvam Year-End Hackathon, track: Save More Money.
 
