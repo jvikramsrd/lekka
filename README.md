@@ -4,9 +4,11 @@
 
 Lekka listens to a women's savings group's meeting and writes the account book. When the counted cash does not match, it finds the amount it most likely misheard and asks that one member one question, aloud, in her language.
 
-[![₹100 too much in the box. Lekka works out that Padma's interest was probably 120, not 20, and asks her](docs/front.jpg)](https://cdn.jsdelivr.net/gh/jvikramsrd/lekka@838aaa6/docs/demo.mp4)
+[![₹100 too much in the box. Lekka works out that Padma's interest was probably 120, not 20, and asks her](docs/front.jpg)](https://cdn.jsdelivr.net/gh/jvikramsrd/lekka@aa21846/docs/demo.mp4)
 
-**[Watch the demo](https://cdn.jsdelivr.net/gh/jvikramsrd/lekka@838aaa6/docs/demo.mp4)** (100 seconds): the sample meeting, with what Saaras really heard. Every voice in it is Bulbul, including Lekka asking in Telugu, Hindi and Kannada. Answering by voice is newer and is not in it yet.
+**[Open Lekka](https://lekka-noml.onrender.com)** (on a free server, so the first visit can take a minute to wake it)
+
+**[Watch the demo](https://cdn.jsdelivr.net/gh/jvikramsrd/lekka@aa21846/docs/demo.mp4)** (95 seconds): the sample meeting, with what Saaras really heard. Every voice in it is Bulbul, including Lekka asking in Telugu and Hindi. Answering by voice works on the live app but is not in the video.
 
 Built for the Sarvam Year-End Hackathon, track: Save More Money.
 
@@ -37,6 +39,10 @@ Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, O
 A new language is more than a translation here, because Lekka has to know how its numbers *sound*. In Telugu, Tamil and Malayalam 20 and 60 differ by one sound. In Kannada it is 20 and 70. Hindi, Marathi, Bengali, Gujarati, Punjabi and Odia also have words for "one and a half hundred". `public/js/langs.js` builds every way of saying each amount, written joined or apart, and the tests read all of them back.
 
 **Only Telugu has been measured on whole meetings.** `npm run voices` makes Bulbul say sample lines in each language, has Saaras write them down, and counts how many names and amounts survive.
+
+On 28 December 2026 we ran a check like it on the live app. In each language Bulbul said five lines with 13 amounts, from 20 to 7,410, then answered Lekka's five kinds of question: the cash total, 20 or 120, yes, no, and whose it was. Every answer was understood in all 11 languages. Saaras got every amount right in both hearings, except one: in Kannada, Lekka could not read the way 83 was written in the second hearing.
+
+The first run found four things, now fixed. The worst was that Bulbul's Kannada voice, given digits, drops the end of a number and says 120 as "one hundred", so Lekka now writes Kannada numbers out as words. The others were spellings of numbers in Malayalam, Odia and English that Lekka could not read. These are clean computer voices in a silent room, the easiest case there is.
 
 ## How it finds the wrong amount
 
