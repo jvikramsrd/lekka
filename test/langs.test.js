@@ -91,3 +91,8 @@ test('minutes are not written from payments alone', async () => {
   assert.ok(besidesPayments('లక్ష్మికి 3000 అప్పు కావాలి', example('te').roster, 'te'));
   assert.ok(besidesPayments('வரும் வெள்ளிக்கிழமை கூட்டம் நடத்தலாம்', example('ta').roster, 'ta'));
 });
+test('minutes with no words in them are asked for again, once', async () => {
+  let n = 0; const dots = { points: [{ native: '...', english: '...' }] }; const good = { points: [{ native: 'ఒక సభ్యురాలు అప్పు అడిగింది', english: 'A member asked for a loan' }] };
+  const run = (answers) => { n = 0; return writeMinutes({ ask: async () => answers[n++] }, { lines: ['నాకు పిల్లల ఫీజుకి 3000 అప్పు కావాలి'], roster: example('te').roster, lang: LANGS.te, code: 'te' }); };
+  assert.equal((await run([dots, good])).length, 1); assert.equal(n, 2); assert.equal((await run([dots, dots])).length, 0); assert.equal(n, 2); await run([good]); assert.equal(n, 1); await run([{ points: [] }]); assert.equal(n, 1);
+});
