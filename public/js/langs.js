@@ -95,7 +95,7 @@ const SAID = {
   gu: { hundred: separate('સો', { bare: ['સો'], two: ['બસો', 'બસ્સો'] }), thousand: separate('હજાર', { bare: ['હજાર'] }), half: ['દોઢ', 'અઢી', 'સાડા', 'સો', 'હજાર'] },
   pa: { hundred: separate('ਸੌ', { bare: ['ਸੌ'] }), thousand: separate('ਹਜ਼ਾਰ', { bare: ['ਹਜ਼ਾਰ'] }), half: ['ਡੇਢ', 'ਢਾਈ', 'ਸਾਢੇ', 'ਸੌ', 'ਹਜ਼ਾਰ'] },
   od: { hundred: separate(['ଶହ', 'ଶହେ'], { bare: ['ଶହେ', 'ଶହ'] }), thousand: separate('ହଜାର', { bare: ['ହଜାର'] }), half: ['ଦେଢ଼', 'ଅଢ଼େଇ', 'ସାଢ଼େ', 'ଶହ', 'ହଜାର'] },
-  en: { hundred: separate('hundred', { bare: ['a hundred'], join: ['hundred', 'hundred and'] }), thousand: separate('thousand', { bare: ['a thousand'] }) },
+  en: { hundred: separate('hundred', { bare: ['a hundred'], join: ['hundred', 'hundred and'] }), thousand: separate('thousand', { bare: ['a thousand'], join: ['thousand', 'thousand and'] }) },
 };
 
 const tables = new Map();
