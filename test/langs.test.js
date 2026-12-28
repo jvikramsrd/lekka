@@ -96,3 +96,8 @@ test('minutes with no words in them are asked for again, once', async () => {
   const run = (answers) => { n = 0; return writeMinutes({ ask: async () => answers[n++] }, { lines: ['నాకు పిల్లల ఫీజుకి 3000 అప్పు కావాలి'], roster: example('te').roster, lang: LANGS.te, code: 'te' }); };
   assert.equal((await run([dots, good])).length, 1); assert.equal(n, 2); assert.equal((await run([dots, dots])).length, 0); assert.equal(n, 2); await run([good]); assert.equal(n, 1); await run([{ points: [] }]); assert.equal(n, 1);
 });
+test('small talk and payments are kept out of the minutes', async () => {
+  const p = (about, native) => ({ about, native, english: 'some words' }); const lines = ['నాకు పిల్లల ఫీజుకి 3000 అప్పు కావాలి'];
+  const got = await writeMinutes({ ask: async () => ({ notes: [], points: [p('greeting', 'అందరూ వచ్చారా'), p('loan', 'సరోజ అప్పు అడిగింది'), p('payment', 'లక్ష్మి పొదుపు'), p('plan', 'వడ్డీ amounts గురించి')] }) }, { lines, roster: example('te').roster, lang: LANGS.te, code: 'te' });
+  assert.deepEqual(got, [{ native: 'సరోజ అప్పు అడిగింది', english: 'some words' }]);
+});
