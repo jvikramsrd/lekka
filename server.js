@@ -5,6 +5,7 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LANGS, listenFor, readAnswer, readKind, readLines, readQuestion, readWho, readYesNo } from './lib/ledger.js';
 import { writeMinutes } from './lib/minutes.js';
+import { PAGE, RULES, pageFrom } from './lib/paper.js';
 import { SarvamError, createSarvam } from './lib/sarvam.js';
 import { findAmounts } from './public/js/amounts.js';
 import { forVoice, inScript, tidy } from './public/js/langs.js';
@@ -12,7 +13,7 @@ import { forVoice, inScript, tidy } from './public/js/langs.js';
 const PUBLIC = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.json': 'application/json',
+  '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.json': 'application/json',
 };
 const MAX_BODY = 2_000_000; // 30 s of 16 kHz speech is 1.3 MB as base64
 // Bulbul v4 Flash has voices made for conversation in these languages. In the others,
@@ -35,13 +36,13 @@ class BadRequest extends Error {}
 const need = (ok, message) => { if (!ok) throw new BadRequest(message); };
 const text = (v, max) => { need(typeof v === 'string' && v.trim() && v.length <= max, 'Missing or too long text'); return v.trim(); };
 
-export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, env = {} } = {}) {
-  const day = { date: '', used: 0 }; const hits = new Map(); const spoken = new Map(); const refused = new Set();
+export function createApp({ key, base, daily = 3000, photos = 100, perMinute = 120, backoff, env = {} } = {}) {
+  const day = { date: '', used: 0, photos: 0 }; const hits = new Map(); const spoken = new Map(); const refused = new Set();
   const sarvam = createSarvam({
     key, base, backoff,
     onRequest() {
       const today = new Date().toISOString().slice(0, 10);
-      if (day.date !== today) Object.assign(day, { date: today, used: 0 });
+      if (day.date !== today) Object.assign(day, { date: today, used: 0, photos: 0 });
       if (day.used >= daily) throw new SarvamError(402, 'daily limit', 'budget');
       day.used += 1;
     },
@@ -131,6 +132,23 @@ export function createApp({ key, base, daily = 3000, perMinute = 120, backoff, e
         }
       }));
       return { names: out };
+    },
+    // A photo of the paper book. photo starts the reading, page fetches it when it is ready.
+    async photo(b) {
+      const { code } = langOf(b); need(typeof b.photo === 'string' && b.photo, 'Missing photo');
+      const jpg = Buffer.from(b.photo, 'base64'); need(jpg.length > 1000 && jpg[0] === 0xff && jpg[1] === 0xd8, 'The photo must be a JPEG');
+      if (day.date === new Date().toISOString().slice(0, 10) && day.photos >= photos) throw new SarvamError(402, 'daily limit', 'budget');
+      const job = await sarvam.readPage(jpg, { language: code, schema: PAGE, rules: RULES }); day.photos += 1;
+      return { job };
+    },
+    async page(b) {
+      langOf(b); need(typeof b.job === 'string' && /^[\w-]{8,80}$/.test(b.job), 'Bad job');
+      const r = await sarvam.pageRead(b.job); if (r.status !== 'done') return { status: r.status };
+      const page = pageFrom(r); const named = page.members.filter((m) => inScript(m.name, b.lang) && b.lang !== 'en');
+      // A name in the group's script is also written in English letters, for the page.
+      const queue = [...named];
+      await Promise.all([1, 2, 3].map(async () => { for (let m; (m = queue.shift());) { m.native = m.name; m.name = await sarvam.spell(m.native, { from: LANGS[b.lang].code, to: 'en-IN' }).catch(() => '') || m.native; } }));
+      return { status: 'done', ...page };
     },
     async minutes(b) {
       const lang = langOf(b);

@@ -121,6 +121,9 @@ button small, dt small, h2 .own + small { display: block; font-weight: 400; font
 dialog audio { width: 100%; margin: .4rem 0; }
 dialog a.button { border: 1.5px solid var(--ink); color: inherit; text-decoration: none; padding: .45rem .9rem; border-radius: 4px; font-weight: 600; }
 .roster select { min-width: 9rem; }
+.roster input.faint { background: #fbeeb3; } .roster input.gap { outline: 2.5px solid var(--cloth); outline-offset: -1px; }
+.photo { align-items: center; } .photo a { color: inherit; } .photo button:disabled { opacity: .5; }
+.paper p { margin: .5rem 0 0; } .paper .wrong { color: var(--cloth); font-weight: 600; } .paper .right::before { content: '✓ '; }
 .minutes h3 { margin: 1.1rem 0 .3rem; font-size: 1.05rem; } .minutes p { margin: .2rem 0; }
 .money { display: grid; grid-template-columns: auto auto; justify-content: start; gap: .1rem 2rem; margin: 0; font-variant-numeric: tabular-nums; } .money dd { margin: 0; text-align: right; }
 .points { padding-left: 1.4rem; } .points li { margin-bottom: .7rem; } .points .native { font-size: 1.1rem; } .points .english { color: var(--faint); }

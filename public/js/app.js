@@ -4,6 +4,7 @@ import { createBook, decide, entriesOf, forSolver, rows, silent, tellLine, unsur
 import { example } from './examples.js';
 import { LANGS, inScript, tidy } from './langs.js';
 import { roman, spoken } from './numbers.js';
+import { checkColumn } from './page.js';
 import { HEAD, LABEL, SAY } from './phrases.js';
 import { split, toWav } from './segment.js';
 
@@ -289,7 +290,7 @@ function renderStart() {
   el.replaceChildren(
     h('button', { class: S.sample ? '' : 'main', onclick: () => openSample(true) }, both('sample', S.sample ? 'Play the sample again' : 'Play the sample meeting')),
     ...(S.live ? [h('button', { onclick: tryIt }, 'Try it with your own voice', h('small', {}, `in ${Object.keys(LANGS).length} languages`)), h('button', { onclick: () => record() }, both('record', 'Record your meeting')), h('button', { onclick: fromFile }, 'Use a recording')] : []),
-    h('button', { onclick: () => editGroup() }, both('group', S.group.roster.length ? 'Your group' : 'Set up your group')),
+    h('button', { onclick: () => editGroup() }, both('group', S.group.roster.length ? 'Your group' : S.live ? 'Set up your group, or photograph its book' : 'Set up your group')),
     ...(past().length ? [h('button', { onclick: passbook }, 'Past meetings')] : []),
   );
 }
@@ -459,6 +460,27 @@ function tryIt() {
     field('Language', pick), h('p', {}, 'Your voice goes to Sarvam to be written down. Lekka saves no recording.'), h('div', { class: 'row' }, h('button', { class: 'main' }, 'Start speaking'), cancel())));
 }
 
+// A photo made small enough to send, but large enough to read handwriting.
+async function shrink(blob) {
+  const pic = await createImageBitmap(blob, { imageOrientation: 'from-image' }); let long = Math.min(2200, Math.max(pic.width, pic.height));
+  for (;; long *= 0.8) {
+    const k = long / Math.max(pic.width, pic.height); const c = h('canvas'); c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(pic, 0, 0, c.width, c.height);
+    const jpg = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.88)); if (jpg.size < 1_400_000) return jpg;
+  }
+}
+// Document AI reads the photo. Resolves to what it read, or throws with a reason to show.
+async function readPage(blob, lang) {
+  const jpg = await shrink(blob).catch(() => { throw new Error('That file could not be opened as a photo.'); });
+  const { job } = await api('photo', { lang, photo: toBase64(new Uint8Array(await jpg.arrayBuffer())) });
+  for (let i = 0; i < 60; i++) {
+    await new Promise((ok) => setTimeout(ok, 2500)); const p = await api('page', { lang, job });
+    if (p.status === 'failed') break;
+    if (p.status === 'done') { if (p.members.length) return p; throw new Error('No members were found in that photo. Take it straight from above, with the whole table in it.'); }
+  }
+  throw new Error('That page could not be read. Take the photo again in good light, straight from above.');
+}
+
 function editGroup(then) {
   const g = structuredClone(S.group); const body = h('tbody');
   const cols = [['name', 'Name', 'text'], ['native', 'Name in the group’s script', 'text'], ['lang', 'Speaks', 'lang'], ['usual', 'Usual saving', 'number'], ['saved', 'Saved so far', 'number'], ['owes', 'Still owes', 'number'], ['instalment', 'Instalment', 'number']];
@@ -468,6 +490,39 @@ function editGroup(then) {
       : h('input', { 'data-k': k, type, min: type === 'number' ? 0 : null, value: m[k] ?? '', 'aria-label': label })))); body.append(tr); return tr;
   };
   (g.roster.length ? g.roster : [{}, {}, {}, {}]).forEach(row);
+  // The paper book, read from a photo. Its own totals are used to check what was read.
+  let page = null; const paper = h('div', { class: 'paper', 'aria-live': 'polite' });
+  const COLUMN = { saved: 'savings', owes: 'loans' };
+  const cellOf = (tr, k) => tr.querySelector(`[data-k=${k}]`);
+  function checkPage() {
+    if (!page) return;
+    const trs = [...body.children]; trs.forEach((tr) => tr.querySelectorAll('input').forEach((i) => i.classList.remove('gap')));
+    const lines = Object.entries(COLUMN).map(([k, word]) => {
+      const c = checkColumn(trs.map((tr) => { const v = cellOf(tr, k).value; return v === '' ? null : Math.round(Number(v)); }), page.totals[k]);
+      if (c.state === 'none') return h('p', {}, `The ${word} add up to ${rs(c.sum)}. Lekka did not find a total for them on the page.`);
+      if (c.state === 'right') return h('p', { class: 'right' }, `The ${word} add up to ${rs(c.sum)}, the same as the total on the page.`);
+      c.rows.forEach((i) => cellOf(trs[i], k).classList.add('gap'));
+      return h('p', { class: 'wrong' }, `The ${word} add up to ${rs(c.sum)}, but the page says ${rs(c.total)}. ${c.rows.length ? 'One of the outlined amounts could explain it.' : 'Check every amount in that column.'}${c.foot ? ' The total may also have been misread.' : ''}`);
+    });
+    paper.replaceChildren(h('p', {}, `Lekka read ${page.members.length} members. Check each line against your book before you save.${page.members.some((m) => Object.entries(m.sure).some(([k, v]) => m[k] != null && v < 0.8)) ? ' It is less sure of the shaded ones.' : ''}`), ...lines);
+  }
+  body.addEventListener('input', (ev) => { ev.target.classList.remove('faint'); checkPage(); });
+  async function fromPage(blob) {
+    page = null; paper.replaceChildren(h('p', {}, h('progress', { 'aria-label': 'Reading the page' }), ' Reading the page. This can take half a minute.')); buttons.forEach((b) => { b.disabled = true; });
+    try {
+      const got = await readPage(blob, pick.value); if (!body.isConnected) return;
+      page = got; body.replaceChildren();
+      for (const m of got.members) {
+        const tr = row(Object.fromEntries(Object.entries(m).filter(([, v]) => v != null)));
+        for (const [k, v] of Object.entries(m.sure)) if (m[k] != null && v < 0.8) cellOf(tr, k === 'name' && m.native ? 'native' : k).classList.add('faint');
+      }
+      if (got.cash != null) opening.value = got.cash;
+      checkPage();
+    } catch (e) { paper.replaceChildren(h('p', { class: 'wrong' }, e.message)); } finally { buttons.forEach((b) => { b.disabled = false; }); }
+  }
+  const choose = () => { const f = h('input', { type: 'file', accept: 'image/*' }); f.onchange = () => f.files[0] && fromPage(f.files[0]); f.click(); };
+  const samplePage = async () => { pick.value = 'te'; fromPage(await (await fetch('/sample/page.jpg')).blob()); };
+  const buttons = [h('button', { type: 'button', onclick: choose }, 'Read a photo of your book'), h('button', { type: 'button', onclick: samplePage }, 'Try a sample page')];
   const pick = h('select', {}, Object.entries(LANGS).map(([v, l]) => h('option', { value: v, selected: g.lang === v }, l.name)));
   const opening = h('input', { type: 'number', min: 0, step: 1, value: g.opening });
   const problem = h('p', { role: 'alert' }); const save = h('button', { class: 'main' }, 'Save the group');
@@ -498,6 +553,7 @@ function editGroup(then) {
     S.group = { lang: pick.value, opening: Math.round(Number(opening.value) || 0), roster: all.map(({ m }) => m) }; store.set('group', S.group); $('dialog').close();
     if (typeof then === 'function') then(); else { if (!S.sample && S.stage === 'start') render(); say('Your group is saved in this browser.'); renderStart(); }
   } }, h('h2', {}, 'Your group'), h('div', { class: 'pair' }, h('div', {}, field('Language of the meeting', pick)), h('div', {}, field('Cash in the box before the meeting', opening))),
+  S.live ? h('div', { class: 'row photo' }, buttons, h('a', { href: '/sample/page.jpg', target: '_blank' }, 'See the sample page')) : null, paper,
   h('div', { class: 'scroll' }, h('table', { class: 'roster' }, h('thead', {}, h('tr', {}, cols.map(([, l]) => h('th', { scope: 'col' }, l)))), body)), problem,
   h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => row({}).querySelector('input').focus() }, 'Add a member'), cancel())));
 }
