@@ -97,8 +97,8 @@ dialog .row button.main { background: var(--ink); color: #fff; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
 
 /* A button in the group's language, with the English under it. */
-button .own { display: block; line-height: 1.25; }
-button small, dt small { display: block; font-weight: 400; font-size: .82em; opacity: .85; }
+.own { display: block; line-height: 1.25; }
+button small, dt small, h2 .own + small { display: block; font-weight: 400; font-size: .82em; opacity: .85; }
 .start button { text-align: left; line-height: 1.25; }
 
 /* The conversation. What Lekka says is on the box; what she says is on a paper slip. */
